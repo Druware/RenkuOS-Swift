@@ -1,0 +1,844 @@
+diff --git a/dispatch/base.h b/dispatch/base.h
+index 00c723b..5322e32 100644
+--- a/dispatch/base.h
++++ b/dispatch/base.h
+@@ -158,6 +158,10 @@
+ #define DISPATCH_LINUX_UNAVAILABLE() \
+ 		DISPATCH_UNAVAILABLE_MSG( \
+ 		"This interface is unavailable on linux systems")
++#elif defined(__HAIKU__)
++#define DISPATCH_LINUX_UNAVAILABLE() \
++		DISPATCH_UNAVAILABLE_MSG( \
++		"This interface is unavailable on Haiku systems")
+ #else
+ #define DISPATCH_LINUX_UNAVAILABLE()
+ #endif
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index c105830..6672792 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -160,6 +160,11 @@ if(WIN32)
+     WinMM
+     synchronization)
+ endif()
++if(CMAKE_SYSTEM_NAME STREQUAL Haiku)
++  # getsockopt() and the rest of the socket API live in libnetwork
++  target_link_libraries(dispatch PRIVATE
++    network)
++endif()
+ 
+ if(APPLE)
+   set_property(TARGET dispatch APPEND_STRING PROPERTY LINK_FLAGS
+diff --git a/src/event/event_config.h b/src/event/event_config.h
+index fac8012..f6a37f1 100644
+--- a/src/event/event_config.h
++++ b/src/event/event_config.h
+@@ -26,6 +26,11 @@
+ #	define DISPATCH_EVENT_BACKEND_EPOLL 1
+ #	define DISPATCH_EVENT_BACKEND_KEVENT 0
+ #	define DISPATCH_EVENT_BACKEND_WINDOWS 0
++#elif defined(__HAIKU__)
++// event_epoll.c over ppoll(): Haiku has no epoll, and its kqueue lacks the timer and user filters
++#	define DISPATCH_EVENT_BACKEND_EPOLL 1
++#	define DISPATCH_EVENT_BACKEND_KEVENT 0
++#	define DISPATCH_EVENT_BACKEND_WINDOWS 0
+ #elif __has_include(<sys/event.h>)
+ #	include <sys/event.h>
+ #	define DISPATCH_EVENT_BACKEND_EPOLL 0
+diff --git a/src/event/event_epoll.c b/src/event/event_epoll.c
+index 8f47341..66a1448 100644
+--- a/src/event/event_epoll.c
++++ b/src/event/event_epoll.c
+@@ -21,11 +21,29 @@
+ 
+ #include "internal.h"
+ #if DISPATCH_EVENT_BACKEND_EPOLL
++#if defined(__HAIKU__)
++// Haiku has no epoll, eventfd, signalfd or timerfd. The muxnote bookkeeping below is kept and
++// its armed events are the interest set: _dispatch_event_loop_drain() hands them to ppoll()
++// with a self-pipe for wakeups and the earliest timer target as the timeout.
++#include <poll.h>
++#include <sys/ioctl.h>
++#define EPOLLIN       POLLIN
++#define EPOLLOUT      POLLOUT
++#define EPOLLHUP      POLLHUP
++#define EPOLLONESHOT  0x40000000
++#define EPOLL_CTL_ADD 1
++#define EPOLL_CTL_DEL 2
++#define EPOLL_CTL_MOD 3
++// There is no SIOCOUTQ; muxnotes set dmn_skip_outq_ioctl, so writers always see 1.
++#define SIOCINQ       FIONREAD
++#define SIOCOUTQ      FIONREAD
++#else
+ #include <linux/sockios.h>
+ #include <sys/epoll.h>
+ #include <sys/eventfd.h>
+ #include <sys/signalfd.h>
+ #include <sys/timerfd.h>
++#endif
+ 
+ #ifndef EPOLLFREE
+ #define EPOLLFREE 0x4000
+@@ -62,9 +80,16 @@ typedef struct dispatch_epoll_timeout_s {
+ 	uint16_t  det_ident;
+ 	bool      det_registered;
+ 	bool      det_armed;
++#if defined(__HAIKU__)
++	uint64_t  det_target;
++#endif
+ } *dispatch_epoll_timeout_t;
+ 
++#if defined(__HAIKU__)
++static int _dispatch_wakeup_pipe[2];
++#else
+ static int _dispatch_epfd, _dispatch_eventfd;
++#endif
+ 
+ static dispatch_once_t epoll_init_pred;
+ static void _dispatch_epoll_init(void *);
+@@ -160,6 +185,13 @@ _dispatch_muxnote_create(dispatch_unote_t du, uint32_t events)
+ 
+ 	switch (filter) {
+ 	case EVFILT_SIGNAL: {
++#if defined(__HAIKU__)
++		// shortcut: no signalfd, so signal sources fail to register and never fire. Upgrade
++		// with a sigaction() handler that writes the signal number to a self-pipe.
++		(void)sigmask; (void)sa; (void)signals_with_unotes;
++		errno = ENOTSUP;
++		return NULL;
++#else
+ 		int signo = (int)du._du->du_ident;
+ 		if (!sigismember(&signals_with_unotes, signo)) {
+ 			manager_thread = pthread_self();
+@@ -173,6 +205,7 @@ _dispatch_muxnote_create(dispatch_unote_t du, uint32_t events)
+ 			return NULL;
+ 		}
+ 		break;
++#endif
+ 	}
+ 	case EVFILT_WRITE:
+ 		filter = EVFILT_READ;
+@@ -182,11 +215,13 @@ _dispatch_muxnote_create(dispatch_unote_t du, uint32_t events)
+ 			return NULL;
+ 		}
+ 		if (S_ISREG(sb.st_mode)) {
++#if !defined(__HAIKU__) // Haiku's poll() reports regular files as always ready
+ 			// make a dummy fd that is both readable & writeable
+ 			fd = eventfd(1, EFD_CLOEXEC | EFD_NONBLOCK);
+ 			if (fd < 0) {
+ 				return NULL;
+ 			}
++#endif
+ 			// Linux doesn't support output queue size ioctls for regular files
+ 			skip_outq_ioctl = true;
+ 		} else if (S_ISSOCK(sb.st_mode)) {
+@@ -203,6 +238,9 @@ _dispatch_muxnote_create(dispatch_unote_t du, uint32_t events)
+ 	default:
+ 		DISPATCH_INTERNAL_CRASH(0, "Unexpected filter");
+ 	}
++#if defined(__HAIKU__)
++	skip_outq_ioctl = true;
++#endif
+ 
+ 	dmn = _dispatch_calloc(1, sizeof(struct dispatch_muxnote_s));
+ 	LIST_INIT(&dmn->dmn_readers_head);
+@@ -222,11 +260,18 @@ static int
+ _dispatch_epoll_update(dispatch_muxnote_t dmn, uint32_t events, int op)
+ {
+ 	dispatch_once_f(&epoll_init_pred, NULL, _dispatch_epoll_init);
++#if defined(__HAIKU__)
++	// The interest set is recomputed from the muxnotes on every drain, which runs on this
++	// (the manager) thread, and EPOLLONESHOT is emulated by the disarmed events.
++	(void)dmn; (void)events; (void)op;
++	return 0;
++#else
+ 	struct epoll_event ev = {
+ 		.events = events,
+ 		.data = { .ptr = dmn },
+ 	};
+ 	return epoll_ctl(_dispatch_epfd, op, dmn->dmn_fd, &ev);
++#endif
+ }
+ 
+ DISPATCH_ALWAYS_INLINE
+@@ -348,7 +393,7 @@ _dispatch_unote_unregister_muxed(dispatch_unote_t du)
+ 			_dispatch_epoll_update(dmn, events, EPOLL_CTL_MOD);
+ 		}
+ 	} else {
+-		epoll_ctl(_dispatch_epfd, EPOLL_CTL_DEL, dmn->dmn_fd, NULL);
++		_dispatch_epoll_update(dmn, 0, EPOLL_CTL_DEL);
+ 		LIST_REMOVE(dmn, dmn_list);
+ 		_dispatch_muxnote_dispose(dmn);
+ 	}
+@@ -371,6 +416,18 @@ _dispatch_event_merge_timer(dispatch_clock_t clock)
+ 	dth[tidx].dth_armed = false;
+ }
+ 
++#if defined(__HAIKU__)
++static void
++_dispatch_timeout_program(uint32_t tidx, uint64_t target,
++		DISPATCH_UNUSED uint64_t leeway)
++{
++	dispatch_epoll_timeout_t timer =
++			&_dispatch_epoll_timeout[DISPATCH_TIMER_CLOCK(tidx)];
++	// _dispatch_event_loop_drain() turns the earliest target into its timeout
++	timer->det_target = target;
++	timer->det_armed = target < INT64_MAX;
++}
++#else
+ static void
+ _dispatch_timeout_program(uint32_t tidx, uint64_t target,
+ 		DISPATCH_UNUSED uint64_t leeway)
+@@ -429,6 +486,7 @@ _dispatch_timeout_program(uint32_t tidx, uint64_t target,
+ 	dispatch_assume_zero(epoll_ctl(_dispatch_epfd, op, timer->det_fd, &ev));
+ 	timer->det_armed = timer->det_registered = (op != EPOLL_CTL_DEL);;
+ }
++#endif
+ 
+ void
+ _dispatch_event_loop_timer_arm(dispatch_timer_heap_t dth DISPATCH_UNUSED,
+@@ -459,6 +517,11 @@ _dispatch_epoll_init(void *context DISPATCH_UNUSED)
+ {
+ 	_dispatch_fork_becomes_unsafe();
+ 
++#if defined(__HAIKU__)
++	if (pipe2(_dispatch_wakeup_pipe, O_CLOEXEC | O_NONBLOCK) < 0) {
++		DISPATCH_INTERNAL_CRASH(errno, "pipe2() failed");
++	}
++#else
+ 	_dispatch_epfd = epoll_create1(EPOLL_CLOEXEC);
+ 	if (_dispatch_epfd < 0) {
+ 		DISPATCH_INTERNAL_CRASH(errno, "epoll_create1() failed");
+@@ -477,6 +540,7 @@ _dispatch_epoll_init(void *context DISPATCH_UNUSED)
+ 	if (epoll_ctl(_dispatch_epfd, op, _dispatch_eventfd, &ev) < 0) {
+ 		DISPATCH_INTERNAL_CRASH(errno, "epoll_ctl() failed");
+ 	}
++#endif
+ 
+ #if DISPATCH_USE_MGR_THREAD
+ 	_dispatch_trace_item_push(_dispatch_mgr_q.do_targetq, &_dispatch_mgr_q);
+@@ -489,9 +553,17 @@ _dispatch_event_loop_poke(dispatch_wlh_t wlh DISPATCH_UNUSED,
+ 		uint64_t dq_state DISPATCH_UNUSED, uint32_t flags DISPATCH_UNUSED)
+ {
+ 	dispatch_once_f(&epoll_init_pred, NULL, _dispatch_epoll_init);
++#if defined(__HAIKU__)
++	// a full pipe already holds a pending wakeup
++	if (write(_dispatch_wakeup_pipe[1], "", 1) < 0 && errno != EAGAIN) {
++		(void)dispatch_assume_zero(errno);
++	}
++#else
+ 	dispatch_assume_zero(eventfd_write(_dispatch_eventfd, 1));
++#endif
+ }
+ 
++#if !defined(__HAIKU__)
+ static void
+ _dispatch_event_merge_signal(dispatch_muxnote_t dmn)
+ {
+@@ -521,6 +593,7 @@ _dispatch_event_merge_signal(dispatch_muxnote_t dmn)
+ 		dispatch_assume(rc == -1 && errno == EAGAIN);
+ 	}
+ }
++#endif // !defined(__HAIKU__)
+ 
+ static uintptr_t
+ _dispatch_get_buffer_size(dispatch_muxnote_t dmn, bool writer)
+@@ -535,6 +608,9 @@ _dispatch_get_buffer_size(dispatch_muxnote_t dmn, bool writer)
+ 		switch (errno) {
+ 		case EINVAL:
+ 		case ENOTTY:
++#if defined(__HAIKU__)
++		case B_DEV_INVALID_IOCTL:
++#endif
+ 			// this file descriptor actually doesn't support the buffer
+ 			// size ioctl, remember that for next time to avoid the syscall.
+ 			break;
+@@ -601,6 +677,92 @@ _dispatch_event_merge_fd(dispatch_muxnote_t dmn, uint32_t events)
+ 	}
+ }
+ 
++#if defined(__HAIKU__)
++DISPATCH_NOINLINE
++void
++_dispatch_event_loop_drain(uint32_t flags)
++{
++	// manager thread only, so the arrays are reused across calls
++	static struct pollfd *pfds;
++	static dispatch_muxnote_t *dmns;
++	static size_t capacity;
++	dispatch_muxnote_t dmn;
++	size_t i, n = 1;
++	uint64_t delay = UINT64_MAX;
++	struct timespec ts, *tsp = NULL;
++	int clock, r;
++
++	for (i = 0; i < DSL_HASH_SIZE; i++) {
++		LIST_FOREACH(dmn, &_dispatch_sources[i], dmn_list) {
++			if (_dispatch_muxnote_armed_events(dmn) & (EPOLLIN | EPOLLOUT)) n++;
++		}
++	}
++	if (n > capacity) {
++		free(pfds);
++		free(dmns);
++		capacity = MAX(n, 2 * capacity);
++		pfds = _dispatch_calloc(capacity, sizeof(*pfds));
++		dmns = _dispatch_calloc(capacity, sizeof(*dmns));
++	}
++	pfds[0] = (struct pollfd){ .fd = _dispatch_wakeup_pipe[0], .events = POLLIN };
++	n = 1;
++	for (i = 0; i < DSL_HASH_SIZE; i++) {
++		LIST_FOREACH(dmn, &_dispatch_sources[i], dmn_list) {
++			uint32_t events = _dispatch_muxnote_armed_events(dmn) &
++					(EPOLLIN | EPOLLOUT);
++			if (!events) continue;
++			pfds[n] = (struct pollfd){ .fd = dmn->dmn_fd, .events = (short)events };
++			dmns[n++] = dmn;
++		}
++	}
++
++	if (flags & KEVENT_FLAG_IMMEDIATE) {
++		delay = 0;
++	} else {
++		for (clock = 0; clock < DISPATCH_CLOCK_COUNT; clock++) {
++			dispatch_epoll_timeout_t timer = &_dispatch_epoll_timeout[clock];
++			if (!timer->det_armed) continue;
++			uint64_t now = _dispatch_time_now((dispatch_clock_t)clock);
++			delay = MIN(delay, timer->det_target > now ?
++					timer->det_target - now : 0);
++		}
++	}
++	if (delay != UINT64_MAX) {
++		delay += NSEC_PER_USEC - 1; // Haiku waits in whole microseconds
++		ts.tv_sec = (time_t)(delay / NSEC_PER_SEC);
++		ts.tv_nsec = (long)(delay % NSEC_PER_SEC);
++		tsp = &ts;
++	}
++
++	r = ppoll(pfds, (nfds_t)n, tsp, NULL);
++	if (unlikely(r < 0)) {
++		if (errno != EINTR) (void)dispatch_assume_zero(errno);
++		r = 0;
++	}
++
++	for (clock = 0; clock < DISPATCH_CLOCK_COUNT; clock++) {
++		dispatch_epoll_timeout_t timer = &_dispatch_epoll_timeout[clock];
++		if (timer->det_armed && timer->det_target <=
++				_dispatch_time_now((dispatch_clock_t)clock)) {
++			_dispatch_event_merge_timer((dispatch_clock_t)clock);
++		}
++	}
++	if (r == 0) return;
++
++	if (pfds[0].revents) {
++		char buf[64];
++		while (read(_dispatch_wakeup_pipe[0], buf, sizeof(buf)) > 0);
++	}
++	for (i = 1; i < n; i++) {
++		short revents = pfds[i].revents;
++		if (!revents) continue;
++		uint32_t events = (uint32_t)revents & (EPOLLIN | EPOLLOUT);
++		// like epoll, report errors and closed descriptors as hangups
++		if (revents & (POLLHUP | POLLERR | POLLNVAL)) events |= EPOLLHUP;
++		_dispatch_event_merge_fd(dmns[i], events);
++	}
++}
++#else
+ DISPATCH_NOINLINE
+ void
+ _dispatch_event_loop_drain(uint32_t flags)
+@@ -665,6 +827,7 @@ retry:
+ 		}
+ 	}
+ }
++#endif // !defined(__HAIKU__)
+ 
+ void
+ _dispatch_event_loop_cancel_waiter(dispatch_sync_context_t dsc)
+diff --git a/src/event/workqueue.c b/src/event/workqueue.c
+index 07cc17b..f816d0d 100644
+--- a/src/event/workqueue.c
++++ b/src/event/workqueue.c
+@@ -339,6 +339,33 @@ _dispatch_workq_count_runnable_workers(dispatch_workq_monitor_t mon)
+ 
+ 	_dispatch_unfair_lock_unlock(&mon->registered_tid_lock);
+ }
++#elif defined(__HAIKU__)
++#include <OS.h>
++
++static void
++_dispatch_workq_count_runnable_workers(dispatch_workq_monitor_t mon)
++{
++	int running_count = 0;
++
++	_dispatch_unfair_lock_lock(&mon->registered_tid_lock);
++
++	for (int i = 0; i < mon->num_registered_tids; i++) {
++		thread_info info;
++		// dispatch_tid is the thread_id shifted left by two (see lock.h)
++		thread_id tid = (thread_id)(mon->registered_tids[i] >> 2);
++		if (get_thread_info(tid, &info) != B_OK) {
++			DISPATCH_CLIENT_CRASH(tid,
++					"workq: registered worker exited prematurely");
++		}
++		if (info.state == B_THREAD_RUNNING || info.state == B_THREAD_READY) {
++			running_count++;
++		}
++	}
++
++	mon->num_runnable = running_count;
++
++	_dispatch_unfair_lock_unlock(&mon->registered_tid_lock);
++}
+ #else
+ #error must define _dispatch_workq_count_runnable_workers
+ #endif
+diff --git a/src/event/workqueue_internal.h b/src/event/workqueue_internal.h
+index cc9474e..36642e4 100644
+--- a/src/event/workqueue_internal.h
++++ b/src/event/workqueue_internal.h
+@@ -30,7 +30,7 @@
+ void _dispatch_workq_worker_register(dispatch_queue_global_t root_q);
+ void _dispatch_workq_worker_unregister(dispatch_queue_global_t root_q);
+ 
+-#if defined(__linux__) || defined(_WIN32) || defined(__OpenBSD__) || defined(__FreeBSD__)
++#if defined(__linux__) || defined(_WIN32) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__HAIKU__)
+ #define HAVE_DISPATCH_WORKQ_MONITORING 1
+ #else
+ #define HAVE_DISPATCH_WORKQ_MONITORING 0
+diff --git a/src/internal.h b/src/internal.h
+index a67a771..88346f2 100644
+--- a/src/internal.h
++++ b/src/internal.h
+@@ -269,11 +269,13 @@ upcast(dispatch_object_t dou)
+ #if defined(_WIN32)
+ #include <time.h>
+ #else
++#if !defined(__HAIKU__)
+ #include <sys/mount.h>
++#endif
+ #ifdef __ANDROID__
+ #include <linux/sysctl.h>
+ #endif /* __ANDROID__ */
+-#if !defined(__linux__)
++#if !defined(__linux__) && !defined(__HAIKU__)
+ #include <sys/sysctl.h>
+ #include <sys/queue.h>
+ #endif
+diff --git a/src/io.c b/src/io.c
+index 7ae1e0e..17bddf2 100644
+--- a/src/io.c
++++ b/src/io.c
+@@ -24,6 +24,11 @@
+ #include <fcntl.h>
+ #endif
+ 
++#if defined(__HAIKU__)
++// Haiku's dev_t names a volume and has no major/minor split
++#define major(dev) (dev)
++#endif
++
+ #ifndef DISPATCH_IO_DEBUG
+ #define DISPATCH_IO_DEBUG DISPATCH_DEBUG
+ #endif
+diff --git a/src/queue.c b/src/queue.c
+index 0f5c919..a556704 100644
+--- a/src/queue.c
++++ b/src/queue.c
+@@ -6205,6 +6205,11 @@ _dispatch_root_queue_init_pthread_pool(dispatch_queue_global_t dq,
+ 		dispatch_assume_zero(r);
+ 		r = pthread_attr_setdetachstate(attr, PTHREAD_CREATE_DETACHED);
+ 		dispatch_assume_zero(r);
++#if defined(__HAIKU__)
++		// Haiku's 256 KiB default is half of what Darwin gives workqueue threads
++		r = pthread_attr_setstacksize(attr, 512 * 1024);
++		dispatch_assume_zero(r);
++#endif
+ #endif // !defined(_WIN32)
+ #if HAVE_PTHREAD_WORKQUEUE_QOS
+ 		r = pthread_attr_set_qos_class_np(attr, cls, 0);
+@@ -7150,7 +7155,8 @@ dispatch_main(void)
+ 		_dispatch_object_debug(&_dispatch_main_q, "%s", __func__);
+ 		_dispatch_program_is_probably_callback_driven = true;
+ 		_dispatch_ktrace0(ARIADNE_ENTER_DISPATCH_MAIN_CODE);
+-#ifdef __linux__
++#if defined(__linux__) || defined(__HAIKU__)
++		// On Haiku the main thread exiting shuts down the whole team, so trap it the same way.
+ 		// On Linux, if the main thread calls pthread_exit, the process becomes a zombie.
+ 		// To avoid that, just before calling pthread_exit we register a TSD destructor
+ 		// that will call _dispatch_sig_thread -- thus capturing the main thread in sigsuspend.
+@@ -7203,7 +7209,7 @@ _dispatch_queue_cleanup2(void)
+ 	// similar non-POSIX API was called
+ 	// this has to run before the DISPATCH_COCOA_COMPAT below
+ 	// See dispatch_main for call to _dispatch_sig_thread on linux.
+-#ifndef __linux__
++#if !defined(__linux__) && !defined(__HAIKU__)
+ 	if (_dispatch_program_is_probably_callback_driven) {
+ 		_dispatch_barrier_async_detached_f(_dispatch_get_default_queue(true),
+ 				NULL, _dispatch_sig_thread);
+@@ -7409,7 +7415,7 @@ libdispatch_init(void)
+ #if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+ #include <unistd.h>
+ #endif
+-#if !defined(_WIN32)
++#if !defined(_WIN32) && !defined(__HAIKU__)
+ #include <sys/syscall.h>
+ #endif
+ 
+@@ -7434,6 +7440,14 @@ _gettid(void)
+ {
+ 	return getthrid();
+ }
++#elif defined(__HAIKU__)
++#include <OS.h>
++DISPATCH_ALWAYS_INLINE
++static inline pid_t
++_gettid(void)
++{
++	return (pid_t)find_thread(NULL);
++}
+ #elif defined(_WIN32)
+ DISPATCH_ALWAYS_INLINE
+ static inline DWORD
+@@ -7498,13 +7512,36 @@ _dispatch_process_is_exiting(void)
+    }
+    return GetLastError() == ERROR_ACCESS_DENIED;
+ }
++#elif defined(__HAIKU__)
++// shortcut: Haiku's exit() runs the calling thread's pthread key destructors (libroot's
++// _thread_do_exit_work()), which crash on a worker that is still running a block. atexit
++// handlers run first and set this flag. Drop once libroot's exit() skips key destructors.
++static bool _dispatch_haiku_exiting;
++
++static void
++_dispatch_haiku_atexit(void)
++{
++	_dispatch_haiku_exiting = true;
++}
++
++static void __attribute__((constructor))
++_dispatch_haiku_atexit_init(void)
++{
++	atexit(_dispatch_haiku_atexit);
++}
++
++static bool
++_dispatch_process_is_exiting(void)
++{
++	return _dispatch_haiku_exiting;
++}
+ #endif // defined(_WIN32)
+ 
+ 
+ void DISPATCH_TSD_DTOR_CC
+ _libdispatch_tsd_cleanup(void *ctx)
+ {
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(__HAIKU__)
+    // On Windows, exiting a process will still call FLS destructors for the
+    // thread that called ExitProcess(). pthreads-based platforms don't call key
+    // destructors on exit, so be consistent.
+diff --git a/src/shims.h b/src/shims.h
+index a65052d..ebe1fc7 100644
+--- a/src/shims.h
++++ b/src/shims.h
+@@ -33,7 +33,7 @@
+ #include "shims/generic_win_stubs.h"
+ #endif // defined(_WIN32)
+ 
+-#if defined(_WIN32) || defined(__linux__)
++#if defined(_WIN32) || defined(__linux__) || defined(__HAIKU__)
+ #include "shims/generic_sys_queue.h"
+ #endif
+ 
+diff --git a/src/shims/getprogname.h b/src/shims/getprogname.h
+index a768eed..bc9e519 100644
+--- a/src/shims/getprogname.h
++++ b/src/shims/getprogname.h
+@@ -26,9 +26,13 @@
+ 
+ #if !HAVE_GETPROGNAME
+ 
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__HAIKU__)
+ extern const char *__progname;
+ #endif /* __ANDROID */
++#if defined(__HAIKU__)
++// bsd/stdlib.h declares getprogname(), but it is only in libbsd; libroot has __progname.
++#define getprogname _dispatch_getprogname
++#endif
+ 
+ #if defined(_WIN32)
+ const char *getprogname(void);
+@@ -39,8 +43,8 @@ getprogname(void)
+ {
+ # if HAVE_DECL_PROGRAM_INVOCATION_SHORT_NAME
+ 	return program_invocation_short_name;
+-# elif defined(__ANDROID__)
+-	return __progname;
++# elif defined(__ANDROID__) || defined(__HAIKU__)
++	return (char *)__progname;
+ # else
+ #   error getprogname(3) is not available on this platform
+ # endif
+diff --git a/src/shims/hw_config.h b/src/shims/hw_config.h
+index 4e6f7c3..8f1d2f9 100644
+--- a/src/shims/hw_config.h
++++ b/src/shims/hw_config.h
+@@ -102,7 +102,7 @@ static inline uint32_t
+ _dispatch_hw_get_config(_dispatch_hw_config_t c)
+ {
+ 	uint32_t val = 1;
+-#if defined(__FreeBSD__) || (defined(__linux__) && HAVE_SYSCONF)
++#if defined(__FreeBSD__) || ((defined(__linux__) || defined(__HAIKU__)) && HAVE_SYSCONF)
+ 	switch (c) {
+ 	case _dispatch_hw_config_logical_cpus:
+ 	case _dispatch_hw_config_physical_cpus:
+diff --git a/src/shims/lock.c b/src/shims/lock.c
+index 85e4454..8d497a4 100644
+--- a/src/shims/lock.c
++++ b/src/shims/lock.c
+@@ -54,7 +54,7 @@ _dispatch_thread_switch(dispatch_lock value, dispatch_lock_options_t flags,
+ 	SwitchToThread();
+ }
+ #endif
+-#elif defined(__FreeBSD__)
++#elif defined(__FreeBSD__) || defined(__HAIKU__)
+ #if !HAVE_UL_UNFAIR_LOCK
+ DISPATCH_ALWAYS_INLINE
+ static inline void
+@@ -510,6 +510,29 @@ _dispatch_futex_unlock_pi(uint32_t *uaddr, int opflags)
+ #endif
+ #pragma mark - wait for address
+ 
++#if defined(__HAIKU__)
++// shortcut: Haiku has no futex, so address waiters sleep on one of these hashed condition
++// variables and wakers broadcast on it. Upgrade to a native compare-and-wait once libroot
++// exports one (the private _kern_mutex_* user mutex syscalls are lock-shaped, not futex-shaped).
++#define DISPATCH_ADDRESS_WAITQ_COUNT 64
++static struct dispatch_address_waitq_s {
++	pthread_mutex_t daw_mutex;
++	pthread_cond_t daw_cond;
++} _dispatch_address_waitqs[DISPATCH_ADDRESS_WAITQ_COUNT] = {
++	[0 ... DISPATCH_ADDRESS_WAITQ_COUNT - 1] = {
++		PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER,
++	},
++};
++
++DISPATCH_ALWAYS_INLINE
++static inline struct dispatch_address_waitq_s *
++_dispatch_address_waitq(uint32_t volatile *address)
++{
++	return &_dispatch_address_waitqs[((uintptr_t)address >> 2) %
++			DISPATCH_ADDRESS_WAITQ_COUNT];
++}
++#endif
++
+ int
+ _dispatch_wait_on_address(uint32_t volatile *_address, uint32_t value,
+ 		dispatch_time_t timeout, dispatch_lock_options_t flags)
+@@ -560,6 +583,27 @@ _dispatch_wait_on_address(uint32_t volatile *_address, uint32_t value,
+ 		return _umtx_op((void*)address, UMTX_OP_WAIT_UINT, value, (void*)(uintptr_t)sizeof(struct timespec), (void*)&ts);
+ 	}
+ 	return _umtx_op((void*)address, UMTX_OP_WAIT_UINT, value, 0, 0);
++#elif defined(__HAIKU__)
++	(void)flags;
++	struct dispatch_address_waitq_s *daw = _dispatch_address_waitq(address);
++	int rc = 0;
++	pthread_mutex_lock(&daw->daw_mutex);
++	// the waker stores the new value before taking daw_mutex to broadcast
++	if (*_address == value) {
++		if (nsecs == DISPATCH_TIME_FOREVER) {
++			rc = pthread_cond_wait(&daw->daw_cond, &daw->daw_mutex);
++		} else {
++			struct timespec ts;
++			dispatch_assume_zero(clock_gettime(CLOCK_MONOTONIC, &ts));
++			uint64_t deadline = _dispatch_timespec_to_nano(ts) + nsecs;
++			ts.tv_sec = (time_t)(deadline / NSEC_PER_SEC);
++			ts.tv_nsec = (long)(deadline % NSEC_PER_SEC);
++			rc = pthread_cond_clockwait(&daw->daw_cond, &daw->daw_mutex,
++					CLOCK_MONOTONIC, &ts);
++		}
++	}
++	pthread_mutex_unlock(&daw->daw_mutex);
++	return rc;
+ #else
+ #error _dispatch_wait_on_address unimplemented for this platform
+ #endif
+@@ -576,6 +620,11 @@ _dispatch_wake_by_address(uint32_t volatile *address)
+ 	WakeByAddressAll((uint32_t *)address);
+ #elif defined(__FreeBSD__)
+ 	_umtx_op((void*)address, UMTX_OP_WAKE, INT_MAX, 0, 0);
++#elif defined(__HAIKU__)
++	struct dispatch_address_waitq_s *daw = _dispatch_address_waitq(address);
++	pthread_mutex_lock(&daw->daw_mutex);
++	pthread_cond_broadcast(&daw->daw_cond);
++	pthread_mutex_unlock(&daw->daw_mutex);
+ #else
+ 	(void)address;
+ #endif
+diff --git a/src/shims/lock.h b/src/shims/lock.h
+index 36ccc99..c01985d 100644
+--- a/src/shims/lock.h
++++ b/src/shims/lock.h
+@@ -79,10 +79,12 @@ _dispatch_lock_owner(dispatch_lock lock_value)
+ 	return lock_value & DLOCK_OWNER_MASK;
+ }
+ 
+-#elif defined(__FreeBSD__)
++#elif defined(__FreeBSD__) || defined(__HAIKU__)
+ 
+ #include <sys/types.h>
++#if defined(__FreeBSD__)
+ #include <sys/umtx.h>
++#endif
+ #include <sched.h>
+ 
+ typedef uint32_t dispatch_tid;
+diff --git a/src/shims/time.h b/src/shims/time.h
+index 9befd19..4489d2e 100644
+--- a/src/shims/time.h
++++ b/src/shims/time.h
+@@ -141,7 +141,8 @@ _dispatch_uptime(void)
+ {
+ #if HAVE_MACH_ABSOLUTE_TIME
+ 	return mach_absolute_time();
+-#elif HAVE_DECL_CLOCK_MONOTONIC && defined(__linux__)
++#elif HAVE_DECL_CLOCK_MONOTONIC && (defined(__linux__) || defined(__HAIKU__))
++	// Haiku's CLOCK_MONOTONIC is system_time(), which has no suspend to tick through
+ 	struct timespec ts;
+ 	dispatch_assume_zero(clock_gettime(CLOCK_MONOTONIC, &ts));
+ 	return _dispatch_timespec_to_nano(ts);
+diff --git a/src/transform.c b/src/transform.c
+index 6e65567..c9e723d 100644
+--- a/src/transform.c
++++ b/src/transform.c
+@@ -30,12 +30,16 @@
+ #include <sys/endian.h>
+ #define OSLittleEndian _LITTLE_ENDIAN
+ #define OSBigEndian _BIG_ENDIAN
++#elif defined(__HAIKU__)
++#include <endian.h>
++#define OSLittleEndian LITTLE_ENDIAN
++#define OSBigEndian BIG_ENDIAN
+ #elif defined(_WIN32)
+ #define OSLittleEndian 1234
+ #define OSBigEndian 4321
+ #endif
+ 
+-#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__)
++#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__HAIKU__)
+ #define OSSwapLittleToHostInt16 le16toh
+ #define OSSwapBigToHostInt16 be16toh
+ #define OSSwapHostToLittleInt16 htole16
+diff --git a/tests/dispatch_apply.c b/tests/dispatch_apply.c
+index 4f80aac..9a58376 100644
+--- a/tests/dispatch_apply.c
++++ b/tests/dispatch_apply.c
+@@ -26,7 +26,7 @@
+ #ifdef __ANDROID__
+ #include <linux/sysctl.h>
+ #else
+-#if !defined(__linux__)
++#if !defined(__linux__) && !defined(__HAIKU__)
+ #include <sys/sysctl.h>
+ #endif
+ #endif /* __ANDROID__ */
+@@ -82,7 +82,7 @@ static void busythread(void *ignored)
+ static void test_apply_contended(dispatch_queue_t dq)
+ {
+ 	uint32_t activecpu;
+-#if defined(__linux__) || defined(__OpenBSD__) || defined(__FreeBSD__)
++#if defined(__linux__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__HAIKU__)
+ 	activecpu = (uint32_t)sysconf(_SC_NPROCESSORS_ONLN);
+ 
+ #if defined(__linux__) && __USE_GNU
+diff --git a/tests/dispatch_concur.c b/tests/dispatch_concur.c
+index cb37b08..5b1c8e8 100644
+--- a/tests/dispatch_concur.c
++++ b/tests/dispatch_concur.c
+@@ -28,7 +28,7 @@
+ #ifdef __ANDROID__
+ #include <linux/sysctl.h>
+ #else
+-#if !defined(__linux__)
++#if !defined(__linux__) && !defined(__HAIKU__)
+ #include <sys/sysctl.h>
+ #endif
+ #endif /* __ANDROID__ */
+@@ -234,7 +234,7 @@ main(int argc __attribute__((unused)), char* argv[] __attribute__((unused)))
+ {
+ 	dispatch_test_start("Dispatch Private Concurrent/Wide Queue"); // <rdar://problem/8049506&8169448&8186485>
+ 
+-#ifdef __linux__
++#if defined(__linux__) || defined(__HAIKU__)
+ 	activecpu = (uint32_t)sysconf(_SC_NPROCESSORS_ONLN);
+ #elif defined(_WIN32)
+ 	SYSTEM_INFO si;
+diff --git a/tests/dispatch_io.c b/tests/dispatch_io.c
+index fbfcb60..29fa957 100644
+--- a/tests/dispatch_io.c
++++ b/tests/dispatch_io.c
+@@ -67,6 +67,9 @@ test_fin(void *cxt)
+ #if TARGET_OS_EMBEDDED
+ #define LARGE_FILE "/System/Library/Fonts/Cache/STHeiti-Light.ttc" // 29MB file
+ #define maxopenfiles 768
++#elif defined(__HAIKU__)
++#define LARGE_FILE "/boot/system/lib/libbe.so" // 4MB file, always installed
++#define maxopenfiles 4096
+ #else
+ #define LARGE_FILE "/System/Library/Speech/Voices/Alex.SpeechVoice/Contents/Resources/PCMWave" // 417MB file
+ #define maxopenfiles 4096
+@@ -591,6 +594,8 @@ test_read_many_files(void)
+ 		test_stop();
+ 	}
+ 	asprintf(&paths[0], "%s\\System32", system_root);
++#elif defined(__HAIKU__)
++	char *paths[] = {"/boot/system/develop/headers/posix", NULL}; // Haiku has no /usr/lib
+ #else
+ 	char *paths[] = {"/usr/lib", NULL};
+ #endif
+@@ -692,6 +697,10 @@ test_io_from_io(void) // rdar://problem/8388909
+ 	}
+ #endif
+ 	*tmp = '/';
++	// root, which every Haiku user is, is not stopped by directory permissions
++	if (geteuid() == 0) {
++		test_skip("write to protected directory as root");
++	} else {
+ 	io = dispatch_io_create_with_path(DISPATCH_IO_RANDOM, path,
+ 			O_CREAT|O_RDWR, 0600, q, ^(int error) {
+ 				if (error) {
+@@ -723,6 +732,7 @@ test_io_from_io(void) // rdar://problem/8388909
+ 	dispatch_release(tdata);
+ 	dispatch_release(io);
+ 	test_group_wait(g);
++	}
+ 	*tmp = '\0';
+ #ifdef UF_IMMUTABLE
+ 	// Change the directory to mutable
+diff --git a/tests/dispatch_test.c b/tests/dispatch_test.c
+index 5c2aef9..bc39f89 100644
+--- a/tests/dispatch_test.c
++++ b/tests/dispatch_test.c
+@@ -30,7 +30,7 @@
+ #include <stdio.h>
+ #if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+ #include <unistd.h>
+-#if __has_include(<sys/event.h>)
++#if __has_include(<sys/event.h>) && !defined(__HAIKU__) // Haiku's kqueue skips regular files
+ #define HAS_SYS_EVENT_H 1
+ #include <sys/event.h>
+ #elif __has_include(<poll.h>)
+diff --git a/tests/dispatch_test.h b/tests/dispatch_test.h
+index 99094eb..9245ede 100644
+--- a/tests/dispatch_test.h
++++ b/tests/dispatch_test.h
+@@ -21,7 +21,7 @@
+ #include <stdbool.h>
+ #include <dispatch/dispatch.h>
+ 
+-#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__)
++#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__HAIKU__)
+ #include <generic_unix_port.h>
+ #elif defined(_WIN32)
+ #include <generic_win_port.h>
