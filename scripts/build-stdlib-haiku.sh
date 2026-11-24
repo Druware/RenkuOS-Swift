@@ -3,8 +3,13 @@
 # Xcode's Swift and clang (no Swift compiler is built), and install it into
 # build/haiku-arm64-sdk/usr/lib/swift. This is upstream's stdlib-only CMake build (the one
 # build-script drives, as in cmake/caches/Runtime-*.cmake) configured directly.
+# Concurrency runs on libdispatch's global queues (the dispatch executor, as on Linux). It links
+# against the libdispatch build tree of scripts/build-libdispatch-haiku.sh through its CMake
+# package (dispatch_DIR), so the stdlib's own libdispatch ExternalProject is not built.
 # Needs: sysroot/haiku-arm64 (scripts/extract-sysroot.sh; attached here if it is not),
-# build/host-tools and build/host-llvm (scripts/build-host-tools.sh), Xcode, at least 40 GiB free.
+# build/host-tools and build/host-llvm (scripts/build-host-tools.sh), the libdispatch C libraries
+# (scripts/build-libdispatch-haiku.sh; run it again afterwards for the Dispatch overlay), Xcode,
+# at least 40 GiB free.
 # Also links swiftrt.o into the sysroot (see the end). Re-running reuses the build tree; delete
 # build/stdlib-haiku-arm64 for a clean build.
 # Compile programs against the result with scripts/swiftc-haiku.sh.
@@ -13,6 +18,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 sysroot=$root/sysroot/haiku-arm64
 build=$root/build/stdlib-haiku-arm64
 prefix=$root/build/haiku-arm64-sdk/usr
+dispatch=$root/build/libdispatch-haiku-arm64/build
 xcode_bin=$(dirname "$(xcrun -f swiftc)")
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
@@ -20,6 +26,8 @@ export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
 df -h "$root"
 free_gib=$(df -g "$root" | awk 'NR == 2 { print $4 }')
 [ "$free_gib" -ge 40 ] || { echo "only $free_gib GiB free, need 40" >&2; exit 1; }
+[ -f "$dispatch/libdispatch.so" ] ||
+	{ echo "no $dispatch/libdispatch.so: run scripts/build-libdispatch-haiku.sh first" >&2; exit 1; }
 
 if ! mount | grep -q " on $sysroot "; then
 	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
@@ -45,6 +53,9 @@ glibc_vfs() {
 }
 glibc_vfs "$build/lib/swift/haiku/aarch64" "$build/glibc-vfs.yaml"
 
+# shortcut: Haiku's <sys/cdefs.h> defines __END_DECLS as "};", and Concurrency includes the
+# libdispatch headers (which use it) as user headers, where swift/CMakeLists.txt makes
+# -Wc++98-compat-extra-semi an error. Drop once Haiku's cdefs.h drops the semicolon.
 # CMake's Swift language is only for compiler sources written in Swift (it would probe Xcode's
 # swiftc for macOS), so it is kept off; the stdlib is compiled with SWIFT_NATIVE_SWIFT_TOOLS_PATH.
 cmake -G Ninja -S "$root/swift" -B "$build" \
@@ -74,16 +85,19 @@ cmake -G Ninja -S "$root/swift" -B "$build" \
 	-DSWIFT_BUILD_DYNAMIC_STDLIB=YES -DSWIFT_BUILD_STATIC_STDLIB=NO \
 	-DSWIFT_BUILD_DYNAMIC_SDK_OVERLAY=YES -DSWIFT_BUILD_STATIC_SDK_OVERLAY=NO \
 	-DSWIFT_STDLIB_ASSERTIONS=NO -DSWIFT_STDLIB_BUILD_PRIVATE=NO \
+	-DSWIFT_STDLIB_EXTRA_C_COMPILE_FLAGS=-Wno-error=c++98-compat-extra-semi \
 	-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="-Xcc;$haiku_tls;-Xcc;-ivfsoverlay;-Xcc;$build/glibc-vfs.yaml;-no-verify-emitted-module-interface" \
 	-DSWIFT_ENABLE_EXPERIMENTAL_STRING_PROCESSING=YES \
 	-DSWIFT_PATH_TO_STRING_PROCESSING_SOURCE="$root/swift-experimental-string-processing" \
 	-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=YES \
-	-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=YES -DSWIFT_CONCURRENCY_GLOBAL_EXECUTOR=singlethreaded \
+	-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=NO -DSWIFT_CONCURRENCY_GLOBAL_EXECUTOR=dispatch \
 	-DSWIFT_ENABLE_SYNCHRONIZATION=YES \
 	-DSWIFT_ENABLE_EXPERIMENTAL_DISTRIBUTED=NO -DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION=NO \
 	-DSWIFT_ENABLE_EXPERIMENTAL_DIFFERENTIABLE_PROGRAMMING=NO \
 	-DSWIFT_ENABLE_BACKTRACING=NO -DSWIFT_ENABLE_RUNTIME_MODULE=NO -DSWIFT_ENABLE_VOLATILE=NO \
-	-DSWIFT_ENABLE_DISPATCH=NO -DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=NO
+	-DSWIFT_ENABLE_DISPATCH=YES -DSWIFT_PATH_TO_LIBDISPATCH_SOURCE="$root/swift-corelibs-libdispatch" \
+	-Ddispatch_DIR="$dispatch/cmake/modules" \
+	-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=NO
 
 # swift-stdlib-haiku is not in "all" but owns the libstdc++ modulemap copy that install expects.
 ninja -C "$build" all swift-stdlib-haiku

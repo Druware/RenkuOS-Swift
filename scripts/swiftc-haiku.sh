@@ -2,8 +2,12 @@
 # Compile and link Swift for aarch64-unknown-haiku (RenkuOS arm64) with Xcode's swiftc against
 # the stdlib from scripts/build-stdlib-haiku.sh. Arguments go to swiftc, e.g.
 #   scripts/swiftc-haiku.sh hello.swift -o hello
-# The full command is printed to stderr. Programs find libswiftCore.so and friends at run time
-# in lib/ next to the executable (runtime_loader's default %A/lib), so copy them there.
+# The full command is printed to stderr. `import Dispatch` needs no extra flags:
+# scripts/build-libdispatch-haiku.sh installs the Dispatch module, its C module map and
+# libdispatch.so, libBlocksRuntime.so and libswiftDispatch.so into -resource-dir, beside the
+# stdlib, which swiftc searches for modules and libraries. Programs find all these libraries at
+# run time in lib/ next to the executable (runtime_loader's default %A/lib), so copy them there.
+# Also the Swift compiler of the libdispatch CMake build, so it holds the Haiku Swift flags.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 sdk=$root/build/haiku-arm64-sdk/usr

@@ -3,11 +3,13 @@
 # platform.swift (errno, POSIXErrorCode, CLongDouble, executable path, async main) for
 # aarch64-unknown-haiku with scripts/swiftc-haiku.sh, check the Swift errno values against the C
 # headers in the sysroot, check the programs and the Swift runtime libraries for TLS relocations
-# (runtime_loader rejects TLSDESC), copy them with the libraries in lib/ to the RenkuOS-build VM,
+# (runtime_loader rejects TLSDESC), copy them with the libraries in lib/ (the stdlib and, since
+# _Concurrency runs on libdispatch, libdispatch.so and libBlocksRuntime.so) to the RenkuOS-build VM,
 # run them there and print, per case, the exit status, stdout and stderr. Exits 0 only if hello
 # runs, smoke prints PASS and exits 0, smoke --trap dies on the integer overflow, and optional
 # and platform print PASS and exit 0.
-# Needs: scripts/build-stdlib-haiku.sh done and the VM up (RenkuOS-on-Parallels/build-vm/vm-up.sh).
+# Needs: scripts/build-stdlib-haiku.sh and scripts/build-libdispatch-haiku.sh done, and the VM
+# up (RenkuOS-on-Parallels/build-vm/vm-up.sh).
 # Leaves nothing on the VM.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

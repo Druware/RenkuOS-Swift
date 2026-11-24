@@ -1,5 +1,5 @@
-// Checks the optional modules: Synchronization (Mutex, Atomic) and _Concurrency with the
-// single-threaded cooperative executor (async main, TaskGroup, Task.sleep, ContinuousClock).
+// Checks the optional modules: Synchronization (Mutex, Atomic) and _Concurrency (async main,
+// TaskGroup, Task.sleep, ContinuousClock). tests/concurrency covers the multi-threaded executor.
 // Prints PASS and exits 0, or FAIL and exits 1.
 // The compiler imports _Concurrency implicitly only for some OSes (Haiku is not one of them,
 // lib/Frontend/Frontend.cpp shouldImportConcurrencyByDefault), hence the explicit import.

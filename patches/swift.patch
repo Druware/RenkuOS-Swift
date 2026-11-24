@@ -148,6 +148,19 @@ index 2d1e297b..6ca5929f 100644
    struct timespec ts;
    ts.tv_sec = seconds;
    ts.tv_nsec = nanoseconds;
+diff --git a/stdlib/public/Concurrency/PlatformExecutorLinux.swift b/stdlib/public/Concurrency/PlatformExecutorLinux.swift
+index 7ac32f3b..55e68ba8 100644
+--- a/stdlib/public/Concurrency/PlatformExecutorLinux.swift
++++ b/stdlib/public/Concurrency/PlatformExecutorLinux.swift
+@@ -10,7 +10,7 @@
+ //
+ //===----------------------------------------------------------------------===//
+ 
+-#if !$Embedded && (os(Linux) || os(Android))
++#if !$Embedded && (os(Linux) || os(Android) || os(Haiku))
+ 
+ import Swift
+ 
 diff --git a/stdlib/public/Platform/CMakeLists.txt b/stdlib/public/Platform/CMakeLists.txt
 index c185e423..b757db2e 100644
 --- a/stdlib/public/Platform/CMakeLists.txt
