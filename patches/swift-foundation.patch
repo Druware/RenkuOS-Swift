@@ -1,0 +1,305 @@
+diff --git a/Sources/FoundationEssentials/Data/Data+Reading.swift b/Sources/FoundationEssentials/Data/Data+Reading.swift
+index 9ccf4ed..b130cce 100644
+--- a/Sources/FoundationEssentials/Data/Data+Reading.swift
++++ b/Sources/FoundationEssentials/Data/Data+Reading.swift
+@@ -40,7 +40,7 @@ func _fgetxattr(_ fd: Int32, _ name: UnsafePointer<CChar>!, _ value: UnsafeMutab
+     return fgetxattr(fd, name, value, size, position, options)
+ #elseif os(FreeBSD)
+     return extattr_get_fd(fd, EXTATTR_NAMESPACE_USER, name, value, size)
+-#elseif os(OpenBSD)
++#elseif os(OpenBSD) || os(Haiku)
+     return -1
+ #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
+     return fgetxattr(fd, name, value, size)
+diff --git a/Sources/FoundationEssentials/Data/Data+Writing.swift b/Sources/FoundationEssentials/Data/Data+Writing.swift
+index bf7d5a5..31a9972 100644
+--- a/Sources/FoundationEssentials/Data/Data+Writing.swift
++++ b/Sources/FoundationEssentials/Data/Data+Writing.swift
+@@ -71,7 +71,7 @@ private func openatFileDescriptorProtected(dirfd: Int32, name: UnsafePointer<CCh
+ private var minimalOpenFlagsForDirectories: Int32 {
+ #if canImport(Darwin)
+     O_SEARCH
+-#elseif os(WASI)
++#elseif os(WASI) || os(Haiku)
+     O_DIRECTORY | O_RDONLY
+ #else
+     O_DIRECTORY | O_PATH
+@@ -800,7 +800,7 @@ private func writeExtendedAttributes(fd: Int32, attributes: [String : Data]) {
+             _ = fsetxattr(fd, key, valueBuf.baseAddress!, valueBuf.count, 0, 0)
+ #elseif os(FreeBSD)
+             _ = extattr_set_fd(fd, EXTATTR_NAMESPACE_USER, key, valueBuf.baseAddress!, valueBuf.count)
+-#elseif os(OpenBSD)
++#elseif os(OpenBSD) || os(Haiku)
+             return
+ #elseif canImport(Glibc) || canImport(Musl)
+             _ = fsetxattr(fd, key, valueBuf.baseAddress!, valueBuf.count, 0)
+diff --git a/Sources/FoundationEssentials/Error/ErrorCodes+POSIX.swift b/Sources/FoundationEssentials/Error/ErrorCodes+POSIX.swift
+index 0d178f2..47d2909 100644
+--- a/Sources/FoundationEssentials/Error/ErrorCodes+POSIX.swift
++++ b/Sources/FoundationEssentials/Error/ErrorCodes+POSIX.swift
+@@ -141,7 +141,7 @@ extension POSIXError {
+         return .EFAULT
+     }
+ 
+-    #if !os(Windows) && !os(WASI)
++    #if !os(Windows) && !os(WASI) && !os(Haiku)
+     /// Block device required.
+     public static var ENOTBLK: POSIXErrorCode {
+         return .ENOTBLK
+@@ -392,11 +392,13 @@ extension POSIXError {
+         return .ESHUTDOWN
+     }
+ 
++    #if !os(Haiku)
+     /// Too many references: can't splice.
+     public static var ETOOMANYREFS: POSIXErrorCode {
+         return .ETOOMANYREFS
+     }
+     #endif
++    #endif
+     
+     /// Operation timed out.
+     public static var ETIMEDOUT: POSIXErrorCode {
+@@ -448,7 +450,7 @@ extension POSIXError {
+     #endif
+     
+     #if !os(Windows)
+-    #if !os(WASI)
++    #if !os(WASI) && !os(Haiku)
+     /// Too many users.
+     public static var EUSERS: POSIXErrorCode {
+         return .EUSERS
+@@ -469,7 +471,7 @@ extension POSIXError {
+         return .ESTALE
+     }
+ 
+-    #if !os(WASI)
++    #if !os(WASI) && !os(Haiku)
+     /// Too many levels of remote in path.
+     public static var EREMOTE: POSIXErrorCode {
+         return .EREMOTE
+diff --git a/Sources/FoundationEssentials/FileManager/FileManager+Files.swift b/Sources/FoundationEssentials/FileManager/FileManager+Files.swift
+index 3aa048a..5eda83b 100644
+--- a/Sources/FoundationEssentials/FileManager/FileManager+Files.swift
++++ b/Sources/FoundationEssentials/FileManager/FileManager+Files.swift
+@@ -485,7 +485,7 @@ extension _FileManagerImpl {
+ #endif
+     }
+ 
+-#if !os(Windows) && !os(WASI) && !os(OpenBSD)
++#if !os(Windows) && !os(WASI) && !os(OpenBSD) && !os(Haiku)
+     private func _extendedAttribute(_ key: UnsafePointer<CChar>, at path: UnsafePointer<CChar>, followSymlinks: Bool) throws -> Data? {
+         #if canImport(Darwin)
+         var size = getxattr(path, key, nil, 0, 0, followSymlinks ? 0 : XATTR_NOFOLLOW)
+@@ -647,7 +647,7 @@ extension _FileManagerImpl {
+             
+             var attributes = statAtPath.fileAttributes
+             try? Self._catInfo(for: URL(filePath: path, directoryHint: .isDirectory), statInfo: statAtPath, into: &attributes)
+-            #if !os(WASI) && !os(OpenBSD)
++            #if !os(WASI) && !os(OpenBSD) && !os(Haiku)
+             if let extendedAttrs = try? _extendedAttributes(at: fsRep, followSymlinks: false) {
+                 attributes[._extendedAttributes] = extendedAttrs
+             }
+@@ -953,7 +953,7 @@ extension _FileManagerImpl {
+             try Self._setCatInfoAttributes(attributes, path: path)
+             
+             if let extendedAttrs = attributes[.init("NSFileExtendedAttributes")] as? [String : Data] {
+-                #if os(WASI) || os(OpenBSD)
++                #if os(WASI) || os(OpenBSD) || os(Haiku)
+                 // WASI does not support extended attributes
+                 throw CocoaError.errorWithFilePath(.featureUnsupported, path)
+                 #elseif canImport(Android)
+diff --git a/Sources/FoundationEssentials/FileManager/FileManager+Utilities.swift b/Sources/FoundationEssentials/FileManager/FileManager+Utilities.swift
+index d882a67..01eeaf6 100644
+--- a/Sources/FoundationEssentials/FileManager/FileManager+Utilities.swift
++++ b/Sources/FoundationEssentials/FileManager/FileManager+Utilities.swift
+@@ -178,7 +178,7 @@ extension _FileManagerImpl {
+         #endif
+     }
+ 
+-#if !os(Windows) && !os(WASI) && !os(OpenBSD)
++#if !os(Windows) && !os(WASI) && !os(OpenBSD) && !os(Haiku)
+     static func _setAttribute(_ key: UnsafePointer<CChar>, value: Data, at path: UnsafePointer<CChar>, followSymLinks: Bool) throws {
+         try value.withUnsafeBytes { buffer in
+             #if canImport(Darwin)
+diff --git a/Sources/FoundationEssentials/FileManager/FileOperations+Enumeration.swift b/Sources/FoundationEssentials/FileManager/FileOperations+Enumeration.swift
+index dbbb062..bc5f793 100644
+--- a/Sources/FoundationEssentials/FileManager/FileOperations+Enumeration.swift
++++ b/Sources/FoundationEssentials/FileManager/FileOperations+Enumeration.swift
+@@ -128,6 +128,14 @@ internal import _FoundationCShims
+ internal import _FoundationCShims
+ #endif
+ 
++#if os(Haiku)
++// Haiku's dirent has no d_type (nor DT_* constants): every entry is DT_UNKNOWN, which makes the
++// iterator below stat() it, as for file systems that do not report a type.
++private let DT_UNKNOWN: UInt8 = 0
++private let DT_DIR: UInt8 = 4
++private extension dirent { var d_type: UInt8 { DT_UNKNOWN } }
++#endif
++
+ // MARK: Directory Iteration
+ 
+ struct _FTSSequence: Sequence {
+@@ -371,7 +379,7 @@ struct _POSIXDirectoryContentsSequence: Sequence {
+ 
+                 // Use name
+                 let fileName: String
+-                #if os(WASI)
++                #if os(WASI) || os(Haiku)
+                 // Use shim on WASI because wasi-libc defines `d_name` as
+                 // "flexible array member" which is not supported by
+                 // ClangImporter yet.
+diff --git a/Sources/FoundationEssentials/FileManager/FileOperations.swift b/Sources/FoundationEssentials/FileManager/FileOperations.swift
+index 8f52e8e..06ae2a3 100644
+--- a/Sources/FoundationEssentials/FileManager/FileOperations.swift
++++ b/Sources/FoundationEssentials/FileManager/FileOperations.swift
+@@ -932,7 +932,7 @@ enum _FileOperations {
+         }
+         var current: off_t = 0
+         
+-        #if os(WASI) || os(OpenBSD)
++        #if os(WASI) || os(OpenBSD) || os(Haiku)
+         // WASI doesn't have sendfile, so we need to do it in user space with read/write
+         try withUnsafeTemporaryAllocation(of: UInt8.self, capacity: chunkSize) { buffer in
+             while current < total {
+@@ -969,7 +969,7 @@ enum _FileOperations {
+     
+     #if !canImport(Darwin)
+     private static func _copyDirectoryMetadata(srcFD: CInt, srcPath: @autoclosure () -> String, dstFD: CInt, dstPath: @autoclosure () -> String, delegate: some LinkOrCopyDelegate) throws {
+-        #if !os(WASI) && !os(Android) && !os(OpenBSD)
++        #if !os(WASI) && !os(Android) && !os(OpenBSD) && !os(Haiku)
+         // Copy extended attributes
+         #if os(FreeBSD)
+         // FreeBSD uses the `extattr_*` calls for setting extended attributes. Unlike like, the namespace for the extattrs are not determined by prefix of the attribute
+diff --git a/Sources/FoundationEssentials/Platform.swift b/Sources/FoundationEssentials/Platform.swift
+index f99e36f..adb3ad0 100644
+--- a/Sources/FoundationEssentials/Platform.swift
++++ b/Sources/FoundationEssentials/Platform.swift
+@@ -239,7 +239,7 @@ extension Platform {
+ // MARK: - Environment Variables
+ extension Platform {
+     static func getEnvSecure(_ name: String) -> String? {
+-        #if canImport(Glibc) && !os(OpenBSD)
++        #if canImport(Glibc) && !os(OpenBSD) && !os(Haiku)
+         if let value = secure_getenv(name) {
+             return String(cString: value)
+         } else {
+@@ -419,7 +419,7 @@ extension Platform {
+     public static func strtod_clocale(_ nptr: UnsafePointer<UInt8>, _ endptr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Double {
+         #if os(Windows)
+         return _strtod_l(nptr, endptr, Self.cLocale)
+-        #elseif NO_LOCALIZATION || os(OpenBSD)
++        #elseif NO_LOCALIZATION || os(OpenBSD) || os(Haiku)
+         return strtod(nptr, endptr);
+         #else
+         return strtod_l(nptr, endptr, Self.cLocale)
+@@ -429,7 +429,7 @@ extension Platform {
+     public static func strtof_clocale(_ nptr: UnsafePointer<UInt8>, _ endptr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Float {
+         #if os(Windows)
+         return _strtof_l(nptr, endptr, Self.cLocale)
+-        #elseif NO_LOCALIZATION || os(OpenBSD)
++        #elseif NO_LOCALIZATION || os(OpenBSD) || os(Haiku)
+         return strtof(nptr, endptr);
+         #else
+         return strtof_l(nptr, endptr, Self.cLocale)
+diff --git a/Sources/FoundationEssentials/ProcessInfo/ProcessInfo.swift b/Sources/FoundationEssentials/ProcessInfo/ProcessInfo.swift
+index 528ada5..60796b8 100644
+--- a/Sources/FoundationEssentials/ProcessInfo/ProcessInfo.swift
++++ b/Sources/FoundationEssentials/ProcessInfo/ProcessInfo.swift
+@@ -143,7 +143,7 @@ final class _ProcessInfo: Sendable {
+         let time: UInt64 = ullTime
+ #else
+         var ts: timespec = timespec()
+-        #if os(FreeBSD) || os(OpenBSD)
++        #if os(FreeBSD) || os(OpenBSD) || os(Haiku)
+         clock_gettime(CLOCK_MONOTONIC, &ts)
+         #else
+         clock_gettime(CLOCK_MONOTONIC_RAW, &ts)
+@@ -357,7 +357,16 @@ extension _ProcessInfo {
+         // TODO: `uname -r` probably works here too.
+         return "Cygwin"
+ #elseif os(Haiku)
+-        return "Haiku"
++        // Try to get a release version from `uname -r`, as on FreeBSD.
++        var versionString = "Haiku"
++        var utsNameBuffer = utsname()
++        if uname(&utsNameBuffer) == 0 {
++            let release = withUnsafePointer(to: &utsNameBuffer.release.0) { String(cString: $0) }
++            if !release.isEmpty {
++                versionString += " \(release)"
++            }
++        }
++        return versionString
+ #elseif os(WASI)
+         return "WASI"
+ #else
+@@ -453,7 +462,7 @@ extension _ProcessInfo {
+         var siInfo = SYSTEM_INFO()
+         GetSystemInfo(&siInfo)
+         return Int(siInfo.dwNumberOfProcessors)
+-#elseif os(Linux) || os(FreeBSD) || canImport(Android)
++#elseif os(Linux) || os(FreeBSD) || os(Haiku) || canImport(Android)
+         return Int(sysconf(Int32(_SC_NPROCESSORS_CONF)))
+ #else
+         return 1
+@@ -470,7 +479,7 @@ extension _ProcessInfo {
+             return 0
+         }
+         return Int(count)
+-#elseif os(Linux) || os(FreeBSD) || os(OpenBSD) || canImport(Android)
++#elseif os(Linux) || os(FreeBSD) || os(OpenBSD) || os(Haiku) || canImport(Android)
+         #if os(Linux)
+         if let fsCount = Self.fsCoreCount() {
+             return fsCount
+@@ -564,7 +573,7 @@ extension _ProcessInfo {
+             return 0
+         }
+         return totalMemoryKB * 1024
+-#elseif os(Linux) || os(FreeBSD) || canImport(Android)
++#elseif os(Linux) || os(FreeBSD) || os(Haiku) || canImport(Android)
+         var memory = sysconf(Int32(_SC_PHYS_PAGES))
+         memory *= sysconf(Int32(_SC_PAGESIZE))
+         return UInt64(memory)
+diff --git a/Sources/FoundationEssentials/TimeZone/TimeZone_Cache.swift b/Sources/FoundationEssentials/TimeZone/TimeZone_Cache.swift
+index f12234b..e1c76c9 100644
+--- a/Sources/FoundationEssentials/TimeZone/TimeZone_Cache.swift
++++ b/Sources/FoundationEssentials/TimeZone/TimeZone_Cache.swift
+@@ -185,6 +185,13 @@ struct TimeZoneCache : Sendable, ~Copyable {
+                     return TimeZone(inner: result)
+                 }
+             }
++#elseif os(Haiku)
++            // Haiku has no /etc/localtime: the kernel holds the identifier set in the Time preferences.
++            var kernelName = [CChar](repeating: 0, count: 256)
++            if _kern_get_timezone(nil, &kernelName, kernelName.count) == 0,
++               let name = String(validatingUTF8: kernelName), let result = fixed(name) {
++                return TimeZone(inner: result)
++            }
+ #endif
+ 
+ #endif
+diff --git a/Sources/_FoundationCShims/include/platform_shims.h b/Sources/_FoundationCShims/include/platform_shims.h
+index 37d0ca2..0be3746 100644
+--- a/Sources/_FoundationCShims/include/platform_shims.h
++++ b/Sources/_FoundationCShims/include/platform_shims.h
+@@ -109,4 +109,19 @@ static inline int32_t _platform_shims_O_NOFOLLOW(void) { return O_NOFOLLOW; }
+ 
+ #endif
+ 
++#if defined(__HAIKU__)
++// Haiku keeps the identifier of the local time zone (e.g. "America/New_York") in the kernel,
++// where launch_daemon puts it at boot from the "Time settings" file; libroot's tzset() reads it
++// with this libroot syscall stub, which only Haiku's private <syscalls.h> declares.
++#include <stdint.h>
++extern int32_t _kern_get_timezone(int32_t * _Nullable timezoneOffset, char * _Nonnull name,
++                                  size_t nameLength);
++
++// Haiku's dirent declares d_name as a flexible array member, which ClangImporter does not import.
++#include <dirent.h>
++static inline char * _Nonnull _platform_shims_dirent_d_name(struct dirent * _Nonnull entry) {
++    return entry->d_name;
++}
++#endif
++
+ #endif /* CSHIMS_PLATFORM_SHIMS */

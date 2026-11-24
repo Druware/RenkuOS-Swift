@@ -5,9 +5,12 @@
 # The full command is printed to stderr. `import Dispatch` needs no extra flags:
 # scripts/build-libdispatch-haiku.sh installs the Dispatch module, its C module map and
 # libdispatch.so, libBlocksRuntime.so and libswiftDispatch.so into -resource-dir, beside the
-# stdlib, which swiftc searches for modules and libraries. Programs find all these libraries at
-# run time in lib/ next to the executable (runtime_loader's default %A/lib), so copy them there.
-# Also the Swift compiler of the libdispatch CMake build, so it holds the Haiku Swift flags.
+# stdlib, which swiftc searches for modules and libraries. scripts/build-foundation-haiku.sh does
+# the same for Foundation, and installs its macro plugin (for #Predicate), which the
+# -load-plugin-executable below runs on this Mac. Programs find all these libraries at run time
+# in lib/ next to the executable (runtime_loader's default %A/lib), so copy them there.
+# Also the Swift compiler of the libdispatch and Foundation CMake builds, so it holds the Haiku
+# Swift flags.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 sdk=$root/build/haiku-arm64-sdk/usr
@@ -20,6 +23,7 @@ set -- -target aarch64-unknown-haiku -sdk "$root/sysroot/haiku-arm64" \
 	-resource-dir "$sdk/lib/swift" -Xcc "$haiku_tls" \
 	-use-ld="$root/build/host-llvm/bin/ld.lld" -Xclang-linker "$haiku_ldflags" \
 	-tools-directory "$sdk/bin" -no-toolchain-stdlib-rpath \
+	-load-plugin-executable "$sdk/lib/swift/host/plugins/FoundationMacros#FoundationMacros" \
 	-Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/aarch64/glibc-vfs.yaml" \
 	-Xfrontend -import-module -Xfrontend _Concurrency "$@"
 echo "+ xcrun swiftc $*" >&2

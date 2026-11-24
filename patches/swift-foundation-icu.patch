@@ -1,0 +1,51 @@
+diff --git a/icuSources/common/umutex.cpp b/icuSources/common/umutex.cpp
+index 3ed2409..a4517cd 100644
+--- a/icuSources/common/umutex.cpp
++++ b/icuSources/common/umutex.cpp
+@@ -56,6 +56,18 @@ std::once_flag initFlag;
+ std::once_flag *pInitFlag = &initFlag;
+ 
+ }  // Anonymous namespace
++
++#if defined(__HAIKU__)
++// shortcut: on Haiku, ICU is built with -femulated-tls (runtime_loader rejects TLSDESC), but
++// std::call_once uses libstdc++'s native-TLS __once_call, which emulated-TLS code cannot reach
++// (it links __emutls_v._ZSt11__once_call, which nothing defines), so use pthread_once there.
++// Drop once -femulated-tls is gone (scripts/haiku-arm64-flags.sh).
++#include <pthread.h>
++static pthread_once_t initOnce = PTHREAD_ONCE_INIT;
++#define umtx_callInitOnce() pthread_once(&initOnce, umtx_init)
++#else
++#define umtx_callInitOnce() std::call_once(*pInitFlag, umtx_init)
++#endif
+ #endif
+ 
+ U_CDECL_BEGIN
+@@ -69,6 +81,9 @@ static UBool U_CALLCONV umtx_cleanup() {
+     // Do not use this trick anywhere else in ICU; use umtx_initOnce, not std::call_once().
+     pInitFlag->~once_flag();
+     pInitFlag = new(&initFlag) std::once_flag();
++#if defined(__HAIKU__)
++    initOnce = PTHREAD_ONCE_INIT;
++#endif
+ #endif
+     return true;
+ }
+@@ -87,7 +102,7 @@ U_CDECL_END
+ std::mutex *UMutex::getMutex() {
+     std::mutex *retPtr = fMutex.load(std::memory_order_acquire);
+     if (retPtr == nullptr) {
+-        std::call_once(*pInitFlag, umtx_init);
++        umtx_callInitOnce();
+         std::lock_guard<std::mutex> guard(*initMutex);
+         retPtr = fMutex.load(std::memory_order_acquire);
+         if (retPtr == nullptr) {
+@@ -158,7 +173,7 @@ umtx_unlock(UMutex* mutex)
+ U_COMMON_API UBool U_EXPORT2
+ umtx_initImplPreInit(UInitOnce &uio) {
+ #if U_HAVE_ATOMICS
+-    std::call_once(*pInitFlag, umtx_init);
++    umtx_callInitOnce();
+     std::unique_lock<std::mutex> lock(*initMutex);
+ #endif
+     if (umtx_loadAcquire(uio.fState) == 0) {

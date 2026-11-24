@@ -58,6 +58,7 @@ glibc_vfs "$build/lib/swift/haiku/aarch64" "$build/glibc-vfs.yaml"
 # -Wc++98-compat-extra-semi an error. Drop once Haiku's cdefs.h drops the semicolon.
 # CMake's Swift language is only for compiler sources written in Swift (it would probe Xcode's
 # swiftc for macOS), so it is kept off; the stdlib is compiled with SWIFT_NATIVE_SWIFT_TOOLS_PATH.
+# Observation is on because swift-foundation's ProgressManager imports it.
 cmake -G Ninja -S "$root/swift" -B "$build" \
 	-DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_SYSTEM_NAME=Haiku -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
@@ -92,7 +93,7 @@ cmake -G Ninja -S "$root/swift" -B "$build" \
 	-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=YES \
 	-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=NO -DSWIFT_CONCURRENCY_GLOBAL_EXECUTOR=dispatch \
 	-DSWIFT_ENABLE_SYNCHRONIZATION=YES \
-	-DSWIFT_ENABLE_EXPERIMENTAL_DISTRIBUTED=NO -DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION=NO \
+	-DSWIFT_ENABLE_EXPERIMENTAL_DISTRIBUTED=NO -DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION=YES \
 	-DSWIFT_ENABLE_EXPERIMENTAL_DIFFERENTIABLE_PROGRAMMING=NO \
 	-DSWIFT_ENABLE_BACKTRACING=NO -DSWIFT_ENABLE_RUNTIME_MODULE=NO -DSWIFT_ENABLE_VOLATILE=NO \
 	-DSWIFT_ENABLE_DISPATCH=YES -DSWIFT_PATH_TO_LIBDISPATCH_SOURCE="$root/swift-corelibs-libdispatch" \
@@ -107,6 +108,9 @@ glibc_vfs "$prefix/lib/swift/haiku/aarch64" "$prefix/lib/swift/haiku/aarch64/gli
 # a mode of swift-frontend picked by argv[0]; swiftc-haiku.sh passes -tools-directory to find it.
 mkdir -p "$prefix/bin"
 ln -sf "$xcode_bin/swift-frontend" "$prefix/bin/swift-autolink-extract"
+# shortcut: for -emit-library -static, swiftc runs "ar" from -tools-directory or else Xcode's,
+# which only archives Mach-O (it writes an empty archive for ELF objects). Drop with the above.
+ln -sf "$llvm_bin/llvm-ar" "$prefix/bin/ar"
 # shortcut: with -sdk, swiftc links <sdk>/usr/lib/swift/haiku/aarch64/swiftrt.o, not the one in
 # -resource-dir. Link it into the sysroot until there is a real Swift SDK bundle layout.
 mkdir -p "$sysroot/usr/lib/swift/haiku/aarch64"
