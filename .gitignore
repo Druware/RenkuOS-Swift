@@ -1,0 +1,22 @@
+# Track only our own work; the upstream clones, sysroots and builds stay out.
+/*
+!/.gitignore
+!/README.md
+!/notes/
+!/scripts/
+!/patches/
+!/tests/
+
+# AI agent files — local only, never commit
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+AGENTS.local.md
+GEMINI.md
+.claude/
+.codex/
+.cursor/
+.cursorrules
+.windsurf/
+.aider*
+.mcp.json
