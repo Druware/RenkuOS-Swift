@@ -16,10 +16,21 @@ index 008ff5be..d49a8168 100644
          if(NOT arch STREQUAL "wasm32")
            message(FATAL_ERROR "unsupported arch for WebAssembly: ${arch}")
 diff --git a/stdlib/public/CommandLineSupport/CommandLine.cpp b/stdlib/public/CommandLineSupport/CommandLine.cpp
-index 4056e7e7..e9a8a6ed 100644
+index 4056e7e7..1cd052a2 100644
 --- a/stdlib/public/CommandLineSupport/CommandLine.cpp
 +++ b/stdlib/public/CommandLineSupport/CommandLine.cpp
-@@ -530,6 +530,18 @@ static char **swift::getUnsafeArgvArgc(int *outArgLen) {
+@@ -48,6 +48,10 @@
+ #include <unistd.h>
+ #endif
+ 
++#if defined(__HAIKU__)
++#include <image.h>
++#endif
++
+ // Backing storage for overrides of `Swift.CommandLine.arguments`.
+ static char **_swift_stdlib_ProcessOverrideUnsafeArgv = nullptr;
+ static int _swift_stdlib_ProcessOverrideUnsafeArgc = 0;
+@@ -530,6 +534,18 @@ static char **swift::getUnsafeArgvArgc(int *outArgLen) {
    return ps->ps_argvstr;
  }
  
@@ -38,6 +49,25 @@ index 4056e7e7..e9a8a6ed 100644
  template <typename F>
  static void swift::enumerateUnsafeArgv(const F& body) { }
  #else // Add your favorite OS's command line arg grabber here.
+@@ -697,6 +713,18 @@ static ExecutablePath getExecutablePath(void) {
+ 
+   return result;
+ }
++#elif defined(__HAIKU__)
++static ExecutablePath getExecutablePath(void) {
++  // The team's B_APP_IMAGE is the executable; runtime_loader records its path.
++  image_info info;
++  int32 cookie = 0;
++  while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
++    if (info.type == B_APP_IMAGE) {
++      return info.name;
++    }
++  }
++  return "";
++}
+ #else // Add your favorite OS's executable path getter here.
+ static ExecutablePath getExecutablePath(void) {
+   swift::fatalError(
 diff --git a/stdlib/public/Concurrency/Actor.cpp b/stdlib/public/Concurrency/Actor.cpp
 index 15633073..602db4ca 100644
 --- a/stdlib/public/Concurrency/Actor.cpp
@@ -118,6 +148,332 @@ index 2d1e297b..6ca5929f 100644
    struct timespec ts;
    ts.tv_sec = seconds;
    ts.tv_nsec = nanoseconds;
+diff --git a/stdlib/public/Platform/CMakeLists.txt b/stdlib/public/Platform/CMakeLists.txt
+index c185e423..b757db2e 100644
+--- a/stdlib/public/Platform/CMakeLists.txt
++++ b/stdlib/public/Platform/CMakeLists.txt
+@@ -1,6 +1,7 @@
+ set(swift_platform_sources
+     Platform.swift
+-    TiocConstants.swift)
++    TiocConstants.swift
++    ErrnoConstants.swift)
+ set(swift_platform_gyb_sources
+     tgmath.swift.gyb)
+ 
+diff --git a/stdlib/public/Platform/ErrnoConstants.swift b/stdlib/public/Platform/ErrnoConstants.swift
+new file mode 100644
+index 00000000..a486d745
+--- /dev/null
++++ b/stdlib/public/Platform/ErrnoConstants.swift
+@@ -0,0 +1,112 @@
++//===----------------------------------------------------------------------===//
++//
++// This source file is part of the Swift.org open source project
++//
++// Copyright (c) 2026 Apple Inc. and the Swift project authors
++// Licensed under Apache License v2.0 with Runtime Library Exception
++//
++// See https://swift.org/LICENSE.txt for license information
++// See https://swift.org/CONTRIBUTORS.txt for the list of Swift project authors
++//
++//===----------------------------------------------------------------------===//
++
++// errno constants that the Clang importer cannot import, needed only on Haiku.
++//
++// Haiku's <Errors.h> defines every E* macro as B_TO_POSIX_ERROR(<B_* code>),
++// a function-like macro call, over bases built on INT_MIN, which is
++// (-__INT_MAX__ - 1). The macro importer evaluates neither, so the values are
++// spelled out here: Int32.min is B_GENERAL_ERROR_BASE, +0x1000 B_OS_ERROR_BASE,
++// +0x6000 B_STORAGE_ERROR_BASE, +0x7000 B_POSIX_ERROR_BASE. They assume the
++// default negative errors (B_USE_POSITIVE_POSIX_ERRORS not defined).
++#if os(Haiku)
++
++public var E2BIG: Int32 { return Int32.min + 0x7000 + 1 }
++public var EACCES: Int32 { return Int32.min + 2 } // B_PERMISSION_DENIED
++public var EADDRINUSE: Int32 { return Int32.min + 0x7000 + 22 }
++public var EADDRNOTAVAIL: Int32 { return Int32.min + 0x7000 + 23 }
++public var EAFNOSUPPORT: Int32 { return Int32.min + 0x7000 + 21 }
++public var EAGAIN: Int32 { return Int32.min + 11 } // B_WOULD_BLOCK
++public var EALREADY: Int32 { return Int32.min + 0x7000 + 37 }
++public var EBADF: Int32 { return Int32.min + 0x6000 } // B_FILE_ERROR
++public var EBADMSG: Int32 { return Int32.min + 0x7000 + 46 }
++public var EBUSY: Int32 { return Int32.min + 14 } // B_BUSY
++public var ECANCELED: Int32 { return Int32.min + 0x7000 + 47 }
++public var ECHILD: Int32 { return Int32.min + 0x7000 + 2 }
++public var ECONNABORTED: Int32 { return Int32.min + 0x7000 + 27 }
++public var ECONNREFUSED: Int32 { return Int32.min + 0x7000 + 32 }
++public var ECONNRESET: Int32 { return Int32.min + 0x7000 + 28 }
++public var EDEADLK: Int32 { return Int32.min + 0x7000 + 3 }
++public var EDESTADDRREQ: Int32 { return Int32.min + 0x7000 + 48 }
++public var EDOM: Int32 { return Int32.min + 0x7000 + 16 }
++public var EDQUOT: Int32 { return Int32.min + 0x7000 + 49 }
++public var EEXIST: Int32 { return Int32.min + 0x6000 + 2 } // B_FILE_EXISTS
++public var EFAULT: Int32 { return Int32.min + 0x1000 + 0x301 } // B_BAD_ADDRESS
++public var EFBIG: Int32 { return Int32.min + 0x7000 + 4 }
++public var EFPOS: Int32 { return Int32.min + 0x7000 + 14 }
++public var EHOSTDOWN: Int32 { return Int32.min + 0x7000 + 45 }
++public var EHOSTUNREACH: Int32 { return Int32.min + 0x7000 + 33 }
++public var EIDRM: Int32 { return Int32.min + 0x7000 + 50 }
++public var EILSEQ: Int32 { return Int32.min + 0x7000 + 38 }
++public var EINPROGRESS: Int32 { return Int32.min + 0x7000 + 36 }
++public var EINTR: Int32 { return Int32.min + 10 } // B_INTERRUPTED
++public var EINVAL: Int32 { return Int32.min + 5 } // B_BAD_VALUE
++public var EIO: Int32 { return Int32.min + 1 } // B_IO_ERROR
++public var EISCONN: Int32 { return Int32.min + 0x7000 + 29 }
++public var EISDIR: Int32 { return Int32.min + 0x6000 + 9 } // B_IS_A_DIRECTORY
++public var ELOOP: Int32 { return Int32.min + 0x6000 + 12 } // B_LINK_LIMIT
++public var EMFILE: Int32 { return Int32.min + 0x6000 + 10 } // B_NO_MORE_FDS
++public var EMLINK: Int32 { return Int32.min + 0x7000 + 5 }
++public var EMSGSIZE: Int32 { return Int32.min + 0x7000 + 42 }
++public var EMULTIHOP: Int32 { return Int32.min + 0x7000 + 51 }
++public var ENAMETOOLONG: Int32 { return Int32.min + 0x6000 + 4 } // B_NAME_TOO_LONG
++public var ENETDOWN: Int32 { return Int32.min + 0x7000 + 24 }
++public var ENETRESET: Int32 { return Int32.min + 0x7000 + 26 }
++public var ENETUNREACH: Int32 { return Int32.min + 0x7000 + 25 }
++public var ENFILE: Int32 { return Int32.min + 0x7000 + 6 }
++public var ENOATTR: Int32 { return Int32.min + 0x7000 + 60 }
++public var ENOBUFS: Int32 { return Int32.min + 0x7000 + 35 }
++public var ENODATA: Int32 { return Int32.min + 0x7000 + 52 }
++public var ENODEV: Int32 { return Int32.min + 0x7000 + 7 }
++public var ENOENT: Int32 { return Int32.min + 0x6000 + 3 } // B_ENTRY_NOT_FOUND
++public var ENOEXEC: Int32 { return Int32.min + 0x1000 + 0x302 } // B_NOT_AN_EXECUTABLE
++public var ENOLCK: Int32 { return Int32.min + 0x7000 + 8 }
++public var ENOLINK: Int32 { return Int32.min + 0x7000 + 53 }
++public var ENOMEM: Int32 { return Int32.min } // B_NO_MEMORY
++public var ENOMSG: Int32 { return Int32.min + 0x7000 + 39 }
++public var ENOPROTOOPT: Int32 { return Int32.min + 0x7000 + 34 }
++public var ENOSPC: Int32 { return Int32.min + 0x6000 + 7 } // B_DEVICE_FULL
++public var ENOSR: Int32 { return Int32.min + 0x7000 + 54 }
++public var ENOSTR: Int32 { return Int32.min + 0x7000 + 55 }
++public var ENOSYS: Int32 { return Int32.min + 0x7000 + 9 }
++public var ENOTCONN: Int32 { return Int32.min + 0x7000 + 30 }
++public var ENOTDIR: Int32 { return Int32.min + 0x6000 + 5 } // B_NOT_A_DIRECTORY
++public var ENOTEMPTY: Int32 { return Int32.min + 0x6000 + 6 } // B_DIRECTORY_NOT_EMPTY
++public var ENOTRECOVERABLE: Int32 { return Int32.min + 0x7000 + 61 }
++public var ENOTSOCK: Int32 { return Int32.min + 0x7000 + 44 }
++public var ENOTSUP: Int32 { return Int32.min + 0x7000 + 56 }
++public var ENOTTY: Int32 { return Int32.min + 0x7000 + 10 }
++public var ENXIO: Int32 { return Int32.min + 0x7000 + 11 }
++public var EOPNOTSUPP: Int32 { return Int32.min + 0x7000 + 43 }
++public var EOVERFLOW: Int32 { return Int32.min + 0x7000 + 41 }
++public var EOWNERDEAD: Int32 { return Int32.min + 0x7000 + 62 }
++public var EPERM: Int32 { return Int32.min + 15 } // B_NOT_ALLOWED
++public var EPFNOSUPPORT: Int32 { return Int32.min + 0x7000 + 20 }
++public var EPIPE: Int32 { return Int32.min + 0x6000 + 13 } // B_BUSTED_PIPE
++public var EPROTO: Int32 { return Int32.min + 0x7000 + 57 }
++public var EPROTONOSUPPORT: Int32 { return Int32.min + 0x7000 + 19 }
++public var EPROTOTYPE: Int32 { return Int32.min + 0x7000 + 18 }
++public var ERANGE: Int32 { return Int32.min + 0x7000 + 17 }
++public var EROFS: Int32 { return Int32.min + 0x6000 + 8 } // B_READ_ONLY_DEVICE
++public var ESHUTDOWN: Int32 { return Int32.min + 0x7000 + 31 }
++public var ESIGPARM: Int32 { return Int32.min + 0x7000 + 15 }
++public var ESOCKTNOSUPPORT: Int32 { return Int32.min + 0x7000 + 63 }
++public var ESPIPE: Int32 { return Int32.min + 0x7000 + 12 }
++public var ESRCH: Int32 { return Int32.min + 0x7000 + 13 }
++public var ESTALE: Int32 { return Int32.min + 0x7000 + 40 }
++public var ETIME: Int32 { return Int32.min + 0x7000 + 58 }
++public var ETIMEDOUT: Int32 { return Int32.min + 9 } // B_TIMED_OUT
++public var ETXTBSY: Int32 { return Int32.min + 0x7000 + 59 }
++public var EWOULDBLOCK: Int32 { return Int32.min + 11 } // B_WOULD_BLOCK
++public var EXDEV: Int32 { return Int32.min + 0x6000 + 11 } // B_CROSS_DEVICE_LINK
++
++#endif
+diff --git a/stdlib/public/Platform/POSIXError.swift b/stdlib/public/Platform/POSIXError.swift
+index b379fac5..5a719285 100644
+--- a/stdlib/public/Platform/POSIXError.swift
++++ b/stdlib/public/Platform/POSIXError.swift
+@@ -831,4 +831,190 @@ public enum POSIXErrorCode: Int32, Sendable {
+ #endif
+ }
+ 
++#elseif os(Haiku)
++
++// Haiku's errno values are negative: B_TO_POSIX_ERROR() of a Be error code from
++// <Errors.h>, most of them B_POSIX_ERROR_BASE (Int32.min + 0x7000) + n. Keep in
++// sync with ErrnoConstants.swift.
++
++/// Enumeration describing POSIX error codes.
++public enum POSIXErrorCode: Int32, Sendable {
++  /// Cannot allocate memory.
++  case ENOMEM          = -2147483648
++  /// Input/output error.
++  case EIO             = -2147483647
++  /// Permission denied.
++  case EACCES          = -2147483646
++  /// Invalid argument.
++  case EINVAL          = -2147483643
++  /// Connection timed out.
++  case ETIMEDOUT       = -2147483639
++  /// Interrupted system call.
++  case EINTR           = -2147483638
++  /// Try again.
++  case EAGAIN          = -2147483637
++  /// Operation would block.
++  public static var EWOULDBLOCK: POSIXErrorCode { return .EAGAIN }
++  /// Device / Resource busy.
++  case EBUSY           = -2147483634
++  /// Operation not permitted.
++  case EPERM           = -2147483633
++  /// Bad address.
++  case EFAULT          = -2147478783
++  /// Exec format error.
++  case ENOEXEC         = -2147478782
++  /// Bad file descriptor.
++  case EBADF           = -2147459072
++  /// File exists.
++  case EEXIST          = -2147459070
++  /// No such file or directory.
++  case ENOENT          = -2147459069
++  /// File name too long.
++  case ENAMETOOLONG    = -2147459068
++  /// Not a directory.
++  case ENOTDIR         = -2147459067
++  /// Directory not empty.
++  case ENOTEMPTY       = -2147459066
++  /// No space left on device.
++  case ENOSPC          = -2147459065
++  /// Read-only file system.
++  case EROFS           = -2147459064
++  /// Is a directory.
++  case EISDIR          = -2147459063
++  /// Too many open files.
++  case EMFILE          = -2147459062
++  /// Cross-device link.
++  case EXDEV           = -2147459061
++  /// Too many symbolic links encountered.
++  case ELOOP           = -2147459060
++  /// Broken pipe.
++  case EPIPE           = -2147459059
++  /// Argument list too long.
++  case E2BIG           = -2147454975
++  /// No child processes.
++  case ECHILD          = -2147454974
++  /// Resource deadlock would occur.
++  case EDEADLK         = -2147454973
++  /// File too large.
++  case EFBIG           = -2147454972
++  /// Too many links.
++  case EMLINK          = -2147454971
++  /// Too many open files in system.
++  case ENFILE          = -2147454970
++  /// Operation not supported by device.
++  case ENODEV          = -2147454969
++  /// No record locks available.
++  case ENOLCK          = -2147454968
++  /// Function not implemented.
++  case ENOSYS          = -2147454967
++  /// Inappropriate ioctl for device.
++  case ENOTTY          = -2147454966
++  /// Device not configured.
++  case ENXIO           = -2147454965
++  /// Illegal seek.
++  case ESPIPE          = -2147454964
++  /// No such process.
++  case ESRCH           = -2147454963
++  /// File position error.
++  case EFPOS           = -2147454962
++  /// Signal parameter error.
++  case ESIGPARM        = -2147454961
++  /// Numerical argument out of domain.
++  case EDOM            = -2147454960
++  /// Result too large.
++  case ERANGE          = -2147454959
++  /// Protocol wrong type for socket.
++  case EPROTOTYPE      = -2147454958
++  /// Protocol not supported.
++  case EPROTONOSUPPORT = -2147454957
++  /// Protocol family not supported.
++  case EPFNOSUPPORT    = -2147454956
++  /// Address family not supported by protocol.
++  case EAFNOSUPPORT    = -2147454955
++  /// Address already in use.
++  case EADDRINUSE      = -2147454954
++  /// Cannot assign requested address.
++  case EADDRNOTAVAIL   = -2147454953
++  /// Network is down.
++  case ENETDOWN        = -2147454952
++  /// Network is unreachable.
++  case ENETUNREACH     = -2147454951
++  /// Network dropped connection because of reset.
++  case ENETRESET       = -2147454950
++  /// Software caused connection abort.
++  case ECONNABORTED    = -2147454949
++  /// Connection reset by peer.
++  case ECONNRESET      = -2147454948
++  /// Transport endpoint is already connected.
++  case EISCONN         = -2147454947
++  /// Transport endpoint is not connected.
++  case ENOTCONN        = -2147454946
++  /// Cannot send after transport endpoint shutdown.
++  case ESHUTDOWN       = -2147454945
++  /// Connection refused.
++  case ECONNREFUSED    = -2147454944
++  /// No route to host.
++  case EHOSTUNREACH    = -2147454943
++  /// Protocol not available.
++  case ENOPROTOOPT     = -2147454942
++  /// No buffer space available.
++  case ENOBUFS         = -2147454941
++  /// Operation now in progress.
++  case EINPROGRESS     = -2147454940
++  /// Operation already in progress.
++  case EALREADY        = -2147454939
++  /// Illegal byte sequence.
++  case EILSEQ          = -2147454938
++  /// No message of desired type.
++  case ENOMSG          = -2147454937
++  /// Stale NFS file handle.
++  case ESTALE          = -2147454936
++  /// Value too large for defined data type.
++  case EOVERFLOW       = -2147454935
++  /// Message too long.
++  case EMSGSIZE        = -2147454934
++  /// Operation not supported on transport endpoint.
++  case EOPNOTSUPP      = -2147454933
++  /// Socket operation on non-socket.
++  case ENOTSOCK        = -2147454932
++  /// Host is down.
++  case EHOSTDOWN       = -2147454931
++  /// Not a data message.
++  case EBADMSG         = -2147454930
++  /// Operation Canceled.
++  case ECANCELED       = -2147454929
++  /// Destination address required.
++  case EDESTADDRREQ    = -2147454928
++  /// Quota exceeded.
++  case EDQUOT          = -2147454927
++  /// Identifier removed.
++  case EIDRM           = -2147454926
++  /// Multihop attempted.
++  case EMULTIHOP       = -2147454925
++  /// No data available.
++  case ENODATA         = -2147454924
++  /// Link has been severed.
++  case ENOLINK         = -2147454923
++  /// Out of streams resources.
++  case ENOSR           = -2147454922
++  /// Device not a stream.
++  case ENOSTR          = -2147454921
++  /// Not supported, or operation not supported on socket.
++  case ENOTSUP         = -2147454920
++  /// Protocol error.
++  case EPROTO          = -2147454919
++  /// Timer expired.
++  case ETIME           = -2147454918
++  /// Text file busy.
++  case ETXTBSY         = -2147454917
++  /// Attribute not found.
++  case ENOATTR         = -2147454916
++  /// State not recoverable.
++  case ENOTRECOVERABLE = -2147454915
++  /// Owner died.
++  case EOWNERDEAD      = -2147454914
++  /// Socket type not supported.
++  case ESOCKTNOSUPPORT = -2147454913
++}
++
+ #endif
 diff --git a/stdlib/public/Synchronization/CMakeLists.txt b/stdlib/public/Synchronization/CMakeLists.txt
 index 69754b9f..8e1e4c5a 100644
 --- a/stdlib/public/Synchronization/CMakeLists.txt
@@ -228,6 +584,23 @@ index 00000000..27a573d2
 +    unsafe pthread_mutex_destroy(value._address)
 +  }
 +}
+diff --git a/stdlib/public/core/CTypes.swift b/stdlib/public/core/CTypes.swift
+index 6a7978cf..b94a9479 100644
+--- a/stdlib/public/core/CTypes.swift
++++ b/stdlib/public/core/CTypes.swift
+@@ -119,6 +119,12 @@ public typealias CLongDouble = Double
+ #if arch(x86_64) || arch(i386)
+ public typealias CLongDouble = Float80
+ #endif
++#elseif os(Haiku)
++// As on Linux: long double is Float80 on x86, and Float128 on arm64, which we
++// don't have yet in Swift.
++#if arch(x86_64) || arch(i386)
++public typealias CLongDouble = Float80
++#endif
+ #elseif $Embedded
+ #if arch(x86_64) || arch(i386)
+ public typealias CLongDouble = Double
 diff --git a/utils/build-script-impl b/utils/build-script-impl
 index cba4dec2..ba8b7d5a 100755
 --- a/utils/build-script-impl

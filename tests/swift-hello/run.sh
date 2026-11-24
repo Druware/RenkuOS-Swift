@@ -1,10 +1,12 @@
 #!/bin/sh
-# Cross-compile hello.swift, smoke.swift and optional.swift (Synchronization and _Concurrency)
-# for aarch64-unknown-haiku with scripts/swiftc-haiku.sh,
-# check them and the Swift runtime libraries for TLS relocations (runtime_loader rejects TLSDESC),
-# copy them with the libraries in lib/ to the RenkuOS-build VM, run them there and print, per
-# case, the exit status, stdout and stderr. Exits 0 only if hello runs, smoke prints PASS and
-# exits 0, smoke --trap dies on the integer overflow, and optional prints PASS and exits 0.
+# Cross-compile hello.swift, smoke.swift, optional.swift (Synchronization and _Concurrency) and
+# platform.swift (errno, POSIXErrorCode, CLongDouble, executable path, async main) for
+# aarch64-unknown-haiku with scripts/swiftc-haiku.sh, check the Swift errno values against the C
+# headers in the sysroot, check the programs and the Swift runtime libraries for TLS relocations
+# (runtime_loader rejects TLSDESC), copy them with the libraries in lib/ to the RenkuOS-build VM,
+# run them there and print, per case, the exit status, stdout and stderr. Exits 0 only if hello
+# runs, smoke prints PASS and exits 0, smoke --trap dies on the integer overflow, and optional
+# and platform print PASS and exit 0.
 # Needs: scripts/build-stdlib-haiku.sh done and the VM up (RenkuOS-on-Parallels/build-vm/vm-up.sh).
 # Leaves nothing on the VM.
 set -eu
@@ -21,11 +23,27 @@ echo "== build"
 "$root/scripts/swiftc-haiku.sh" "$here/hello.swift" -o "$out/hello"
 "$root/scripts/swiftc-haiku.sh" "$here/smoke.swift" -o "$out/smoke"
 "$root/scripts/swiftc-haiku.sh" "$here/optional.swift" -o "$out/optional"
+"$root/scripts/swiftc-haiku.sh" -parse-as-library "$here/platform.swift" -o "$out/platform"
 cp "$root"/build/haiku-arm64-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
+
+echo "== errno values in the Glibc overlay against <errno.h>"
+# Every constant in ErrnoConstants.swift and every Haiku POSIXErrorCode case becomes a C
+# _Static_assert, compiled against the sysroot; clang fails on the first value that differs.
+platform=$root/swift/stdlib/public/Platform
+errno_asserts() {
+	echo '#include <errno.h>'
+	sed -nE 's/^public var (E[A-Z0-9]+): Int32 \{ return (.+) \}.*/_Static_assert(\1 == (\2), "\1");/p' \
+		"$platform/ErrnoConstants.swift" | sed 's/Int32\.min/INT_MIN/g'
+	sed -n '/^#elseif os(Haiku)/,/^}/p' "$platform/POSIXError.swift" |
+		sed -nE 's/^ *case (E[A-Z0-9]+) *= (-?[0-9]+)$/_Static_assert(\1 == (\2), "POSIXErrorCode.\1");/p'
+}
+errno_asserts |
+	xcrun clang -target aarch64-unknown-haiku --sysroot="$root/sysroot/haiku-arm64" -fsyntax-only -x c -
+echo "$(errno_asserts | grep -c _Static_assert) values match"
 
 echo "== TLS relocations"
 tls=0
-for f in "$out/hello" "$out/smoke" "$out/optional" "$out"/lib/*.so; do
+for f in "$out/hello" "$out/smoke" "$out/optional" "$out/platform" "$out"/lib/*.so; do
 	if "$readelf" -r "$f" | grep R_AARCH64_TLS; then
 		echo "-- ${f#"$out"/}: has the TLS relocations above"
 		tls=1
@@ -64,6 +82,8 @@ run nonzero smoke --trap
 echo "[debug_server in syslog]"
 "$ssh" "tail -n 40 /var/log/syslog | grep -A1 'debug_server: Thread' | tail -n 2" || true
 run zero optional
+"$ssh" "grep -qx PASS $remote/stdout" || fail=1
+run zero platform "$remote/platform"
 "$ssh" "grep -qx PASS $remote/stdout" || fail=1
 "$ssh" "rm -rf $remote"
 if [ "$fail" -eq 0 ]; then echo "== RESULT: PASS"; else echo "== RESULT: FAIL"; fi
