@@ -54,11 +54,20 @@ done
 mkdir -p "$out/$gccdir/include"
 ln -s ../../../../../../headers/c++ "$out/$gccdir/include/c++"
 # libexecinfo is not in the image's seed set, but Swift's Glibc module links it on Haiku and
-# RenkuOS installs it. Unpacked in /tmp first so the image's /system/.PackageInfo is kept.
+# RenkuOS installs it. libxml2 and curl (with the libraries they need at link time: libiconv;
+# nghttp2, libssh2, openssl3, libpsl, libidn, libintl, libunistring) are for swift-corelibs-
+# foundation's FoundationXML and FoundationNetworking. Unpacked in /tmp first so the image's
+# /system/.PackageInfo is kept.
 pkgs=$(cd "$root/../build-arm64/build-vm/repo/packages" && pwd)
 docker run --rm -v "$pkgs:/pkgs:ro" -v "$out/boot/system:/out" "$image" sh -ec '
 	mkdir /tmp/x
-	for p in libexecinfo-1.1-6-arm64 libexecinfo_devel-1.1-6-arm64; do
+	for p in libexecinfo-1.1-6-arm64 libexecinfo_devel-1.1-6-arm64 \
+		libxml2-2.15.3-1-arm64 libxml2_devel-2.15.3-1-arm64 \
+		libiconv-1.18-1-arm64 libiconv_devel-1.18-1-arm64 \
+		curl-8.23.0-1-arm64 curl_devel-8.23.0-1-arm64 \
+		nghttp2-1.63.0-1-arm64 libssh2-1.11.1-1-arm64 openssl3-3.5.9-1-arm64 \
+		libpsl-0.21.5-1-arm64 libidn-1.38-1-arm64 gettext_libintl-1.0-1-arm64 \
+		libunistring-1.3-1-arm64; do
 		package extract -C /tmp/x /pkgs/$p.hpkg
 	done
 	rm /tmp/x/.PackageInfo

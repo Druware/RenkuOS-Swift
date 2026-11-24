@@ -1,0 +1,1177 @@
+diff --git a/Sources/CoreFoundation/CFBundle_InfoPlist.c b/Sources/CoreFoundation/CFBundle_InfoPlist.c
+index 0c849133..dd7c1445 100644
+--- a/Sources/CoreFoundation/CFBundle_InfoPlist.c
++++ b/Sources/CoreFoundation/CFBundle_InfoPlist.c
+@@ -17,7 +17,7 @@
+ 
+ #if (TARGET_OS_MAC || TARGET_OS_LINUX || TARGET_OS_BSD || TARGET_OS_WASI) && !TARGET_OS_CYGWIN
+ #include <dirent.h>
+-#if TARGET_OS_MAC || TARGET_OS_BSD
++#if TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__HAIKU__))
+ #include <sys/sysctl.h>
+ #endif
+ #include <sys/mman.h>
+diff --git a/Sources/CoreFoundation/CFBundle_Resources.c b/Sources/CoreFoundation/CFBundle_Resources.c
+index f32ce6df..a41eba06 100644
+--- a/Sources/CoreFoundation/CFBundle_Resources.c
++++ b/Sources/CoreFoundation/CFBundle_Resources.c
+@@ -26,13 +26,13 @@
+ #include <errno.h>
+ #include <sys/types.h>
+ 
+-#if (!TARGET_OS_MAC && !TARGET_OS_BSD) || defined(__OpenBSD__)
++#if (!TARGET_OS_MAC && !TARGET_OS_BSD) || defined(__OpenBSD__) || defined(__HAIKU__)
+ #define strnstr(haystack, needle, size) strstr(haystack, needle)
+ #endif
+ 
+ #if TARGET_OS_MAC || TARGET_OS_LINUX || TARGET_OS_BSD
+ #include <unistd.h>
+-#if TARGET_OS_MAC || TARGET_OS_BSD
++#if TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__HAIKU__))
+ #include <sys/sysctl.h>
+ #endif
+ #include <sys/stat.h>
+diff --git a/Sources/CoreFoundation/CFConcreteStreams.c b/Sources/CoreFoundation/CFConcreteStreams.c
+index 89afbc62..3d1964bd 100644
+--- a/Sources/CoreFoundation/CFConcreteStreams.c
++++ b/Sources/CoreFoundation/CFConcreteStreams.c
+@@ -18,7 +18,7 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include <sys/stat.h>
+-#if TARGET_OS_MAC || TARGET_OS_LINUX
++#if TARGET_OS_MAC || TARGET_OS_LINUX || defined(__HAIKU__)
+ #include <sys/time.h>
+ #include <unistd.h>
+ #endif
+diff --git a/Sources/CoreFoundation/CFDate.c b/Sources/CoreFoundation/CFDate.c
+index c781188a..564f6179 100644
+--- a/Sources/CoreFoundation/CFDate.c
++++ b/Sources/CoreFoundation/CFDate.c
+@@ -354,7 +354,7 @@ CFAbsoluteTime CFGregorianDateGetAbsoluteTime(CFGregorianDate gdate, CFTimeZoneR
+     CFAbsoluteTime at;
+     at = 86400.0 * __CFAbsoluteFromYMD(gdate.year - 2001, gdate.month, gdate.day);
+     at += 3600.0 * gdate.hour + 60.0 * gdate.minute + gdate.second;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (NULL != tz) {
+ 	__CFGenericValidateType(tz, CFTimeZoneGetTypeID());
+     }
+@@ -373,7 +373,7 @@ CFGregorianDate CFAbsoluteTimeGetGregorianDate(CFAbsoluteTime at, CFTimeZoneRef
+     int64_t absolute, year;
+     int8_t month, day;
+     CFAbsoluteTime fixedat;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (NULL != tz) {
+ 	__CFGenericValidateType(tz, CFTimeZoneGetTypeID());
+     }
+@@ -401,7 +401,7 @@ CFAbsoluteTime CFAbsoluteTimeAddGregorianUnits(CFAbsoluteTime at, CFTimeZoneRef
+     CFAbsoluteTime candidate_at0, candidate_at1;
+     uint8_t monthdays;
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (NULL != tz) {
+ 	__CFGenericValidateType(tz, CFTimeZoneGetTypeID());
+     }
+@@ -520,7 +520,7 @@ CFGregorianUnits CFAbsoluteTimeGetDifferenceAsGregorianUnits(CFAbsoluteTime at1,
+ SInt32 CFAbsoluteTimeGetDayOfWeek(CFAbsoluteTime at, CFTimeZoneRef tz) {
+     int64_t absolute;
+     CFAbsoluteTime fixedat;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (NULL != tz) {
+ 	__CFGenericValidateType(tz, CFTimeZoneGetTypeID());
+     }
+@@ -536,7 +536,7 @@ SInt32 CFAbsoluteTimeGetDayOfYear(CFAbsoluteTime at, CFTimeZoneRef tz) {
+     CFAbsoluteTime fixedat;
+     int64_t absolute, year;
+     int8_t month, day;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (NULL != tz) {
+ 	__CFGenericValidateType(tz, CFTimeZoneGetTypeID());
+     }
+@@ -555,7 +555,7 @@ SInt32 CFAbsoluteTimeGetWeekOfYear(CFAbsoluteTime at, CFTimeZoneRef tz) {
+     int64_t absolute, year;
+     int8_t month, day;
+     CFAbsoluteTime fixedat;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (NULL != tz) {
+ 	__CFGenericValidateType(tz, CFTimeZoneGetTypeID());
+     }
+diff --git a/Sources/CoreFoundation/CFFileUtilities.c b/Sources/CoreFoundation/CFFileUtilities.c
+index 2dc917ca..bbba95af 100644
+--- a/Sources/CoreFoundation/CFFileUtilities.c
++++ b/Sources/CoreFoundation/CFFileUtilities.c
+@@ -448,12 +448,16 @@ CF_PRIVATE CFMutableArrayRef _CFCreateContentsOfDirectory(CFAllocatorRef alloc,
+             dirURL = CFURLCreateFromFileSystemRepresentation(alloc, (uint8_t *)dirPath, pathLength, true);
+             releaseBase = true;
+         }
+-#if !defined(__OpenBSD__) && !TARGET_OS_WASI
++#if defined(__HAIKU__)
++        if (1) { // Haiku's dirent has no d_type: stat every entry, as for DT_UNKNOWN
++            Boolean isDir = false;
++#elif !defined(__OpenBSD__) && !TARGET_OS_WASI
+         if (dp->d_type == DT_DIR || dp->d_type == DT_UNKNOWN || dp->d_type == DT_LNK || dp->d_type == DT_WHT) {
++            Boolean isDir = (dp->d_type == DT_DIR);
+ #else
+         if (dp->d_type == DT_DIR || dp->d_type == DT_UNKNOWN || dp->d_type == DT_LNK) {
+-#endif
+             Boolean isDir = (dp->d_type == DT_DIR);
++#endif
+             if (!isDir) {
+                 // Ugh; must stat.
+                 char subdirPath[CFMaxPathLength];
+@@ -465,13 +469,13 @@ CF_PRIVATE CFMutableArrayRef _CFCreateContentsOfDirectory(CFAllocatorRef alloc,
+                     isDir = ((statBuf.st_mode & S_IFMT) == S_IFDIR);
+                 }
+             }
+-#if TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_LINUX || TARGET_OS_WASI || defined(__HAIKU__)
+             fileURL = CFURLCreateFromFileSystemRepresentationRelativeToBase(alloc, (uint8_t *)dp->d_name, namelen, isDir, dirURL);
+ #else
+             fileURL = CFURLCreateFromFileSystemRepresentationRelativeToBase(alloc, (uint8_t *)dp->d_name, dp->d_namlen, isDir, dirURL);
+ #endif
+         } else {
+-#if TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_LINUX || TARGET_OS_WASI || defined(__HAIKU__)
+             fileURL = CFURLCreateFromFileSystemRepresentationRelativeToBase (alloc, (uint8_t *)dp->d_name, namelen, false, dirURL);
+ #else
+             fileURL = CFURLCreateFromFileSystemRepresentationRelativeToBase (alloc, (uint8_t *)dp->d_name, dp->d_namlen, false, dirURL);
+@@ -560,6 +564,8 @@ CF_PRIVATE SInt32 _CFGetPathProperties(CFAllocatorRef alloc, char *path, Boolean
+         if (fileExists) {
+ #if TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
+             struct timespec ts = {statBuf.st_mtime, 0};
++#elif defined(__HAIKU__)
++            struct timespec ts = statBuf.st_mtim;
+ #else
+             struct timespec ts = statBuf.st_mtimespec;
+ #endif
+@@ -1124,10 +1130,25 @@ CF_PRIVATE void _CFIterateDirectory(CFStringRef directoryPath, Boolean appendSla
+             }
+ #elif TARGET_OS_WASI
+             CFIndex nameLen = strlen(dent->d_name);
++#elif defined(__HAIKU__)
++            // Haiku's dirent has no d_type, d_namlen or d_fileno, and its d_name has no fixed size.
++            CFIndex nameLen = strlen(dent->d_name);
++            uint8_t dType = DT_UNKNOWN;
++            struct stat statBuf;
++            char pathToStat[PATH_MAX];
++            snprintf(pathToStat, sizeof(pathToStat), "%s/%s", directoryPathBuf, dent->d_name);
++            if (stat(pathToStat, &statBuf) == 0) {
++                dType = S_ISDIR(statBuf.st_mode) ? DT_DIR : S_ISREG(statBuf.st_mode) ? DT_REG : S_ISLNK(statBuf.st_mode) ? DT_LNK : DT_UNKNOWN;
++            }
++            ino_t fileNo = dent->d_ino;
+ #else
+             CFIndex nameLen = dent->d_namlen;
+ #endif
+-            if (0 == nameLen || 0 == dent->d_fileno || ('.' == dent->d_name[0] && (1 == nameLen || (2 == nameLen && '.' == dent->d_name[1]) || '_' == dent->d_name[1]))) {
++#if !defined(__HAIKU__)
++            uint8_t dType = dent->d_type;
++            ino_t fileNo = dent->d_fileno;
++#endif
++            if (0 == nameLen || 0 == fileNo || ('.' == dent->d_name[0] && (1 == nameLen || (2 == nameLen && '.' == dent->d_name[1]) || '_' == dent->d_name[1]))) {
+                 continue;
+             }
+             
+@@ -1151,6 +1172,8 @@ CF_PRIVATE void _CFIterateDirectory(CFStringRef directoryPath, Boolean appendSla
+                     d_name_size += prefixLen;
+                 }
+             }
++            #elif defined(__HAIKU__)
++            size_t d_name_size = PATH_MAX;
+             #else
+             size_t d_name_size = sizeof(dent->d_name);
+             #endif
+@@ -1189,11 +1212,11 @@ CF_PRIVATE void _CFIterateDirectory(CFStringRef directoryPath, Boolean appendSla
+                 // Regardless if it is a directory or a file, we need to append that result to pathPrefix, if pathPrefix is non-null
+                 
+                 // Do some checks to see if this is a directory, and if so make sure that we honor the appendSlash argument
+-                if (dent->d_type == DT_DIR) {
++                if (dType == DT_DIR) {
+                     isDirectory = true;
+                 }
+-#if TARGET_OS_MAC || TARGET_OS_LINUX || TARGET_OS_BSD
+-                else if (dent->d_type == DT_UNKNOWN) {
++#if TARGET_OS_MAC || TARGET_OS_LINUX || (TARGET_OS_BSD && !defined(__HAIKU__))
++                else if (dType == DT_UNKNOWN) {
+                     // We need to do an additional stat on this to see if it's really a directory or not.
+                     // This path should be uncommon.
+                     struct stat statBuf;
+@@ -1234,7 +1257,7 @@ CF_PRIVATE void _CFIterateDirectory(CFStringRef directoryPath, Boolean appendSla
+                 fileNameWithPrefix = CFRetain(fileName);
+             }
+             
+-            Boolean result = fileHandler(fileName, fileNameWithPrefix, dent->d_type);
++            Boolean result = fileHandler(fileName, fileNameWithPrefix, dType);
+             
+             CFRelease(fileName);
+             CFRelease(fileNameWithPrefix);
+diff --git a/Sources/CoreFoundation/CFPlatform.c b/Sources/CoreFoundation/CFPlatform.c
+index 2cdac698..4bd0390d 100644
+--- a/Sources/CoreFoundation/CFPlatform.c
++++ b/Sources/CoreFoundation/CFPlatform.c
+@@ -136,6 +136,10 @@ static inline void _CFSetProgramNameFromPath(const char *path) {
+ #include <sys/sysctl.h>
+ #endif
+ 
++#if defined(__HAIKU__)
++#include <image.h>
++#endif
++
+ const char *_CFProcessPath(void) {
+     if (__CFProcessPath) return __CFProcessPath;
+ 
+@@ -253,6 +257,16 @@ const char *_CFProcessPath(void) {
+         free(argv0);
+         argv0 = NULL;
+     }
++#elif defined(__HAIKU__)
++    // The team's B_APP_IMAGE is the executable; runtime_loader records its path.
++    image_info info;
++    int32 cookie = 0;
++    while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
++        if (info.type == B_APP_IMAGE) {
++            argv0 = strdup(info.name);
++            break;
++        }
++    }
+ #endif
+ 
+     if (!__CFProcessIsRestricted() && argv0 && argv0[0] == '/') {
+@@ -308,7 +322,7 @@ const char *_CFProcessPath(void) {
+ 
+ #if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_BSD || TARGET_OS_WASI
+ CF_CROSS_PLATFORM_EXPORT Boolean _CFIsMainThread(void) {
+-#if defined(__OpenBSD__) || defined(__FreeBSD__) || TARGET_OS_WASI
++#if defined(__OpenBSD__) || defined(__FreeBSD__) || TARGET_OS_WASI || defined(__HAIKU__)
+     return pthread_equal(pthread_self(), _CFMainPThread) != 0;
+ #else
+     return pthread_main_np() == 1;
+@@ -1813,7 +1827,7 @@ CF_CROSS_PLATFORM_EXPORT int _CFThreadSetName(_CFThreadRef thread, const char *_
+     free(pszThreadDescription);
+ 
+     return 0;
+-#elif TARGET_OS_LINUX
++#elif TARGET_OS_LINUX || defined(__HAIKU__)
+     return pthread_setname_np(thread, name);
+ #elif TARGET_OS_BSD
+     pthread_set_name_np(thread, name);
+@@ -1839,7 +1853,7 @@ CF_CROSS_PLATFORM_EXPORT int _CFThreadGetName(char *buf, int length) {
+     memcpy(buf, buffer, sz);
+     buf[sz] = 0;
+     return 0;
+-#elif TARGET_OS_LINUX
++#elif TARGET_OS_LINUX || defined(__HAIKU__)
+     return pthread_getname_np(pthread_self(), buf, length);
+ #elif TARGET_OS_BSD
+     pthread_get_name_np(pthread_self(), buf, length);
+@@ -1908,7 +1922,7 @@ int _CFOpenFile(const char *path, int opts) {
+ }
+ 
+ CF_CROSS_PLATFORM_EXPORT void *_CFReallocf(void *ptr, size_t size) {
+-#if TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI || defined(__OpenBSD__)
++#if TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI || defined(__OpenBSD__) || defined(__HAIKU__)
+     void *mem = realloc(ptr, size);
+     if (mem == NULL && ptr != NULL && size != 0) {
+         free(ptr);
+diff --git a/Sources/CoreFoundation/CFPlatformConverters.c b/Sources/CoreFoundation/CFPlatformConverters.c
+index db70ca61..5abed5a5 100644
+--- a/Sources/CoreFoundation/CFPlatformConverters.c
++++ b/Sources/CoreFoundation/CFPlatformConverters.c
+@@ -27,7 +27,7 @@ CF_INLINE bool __CFIsPlatformConverterAvailable(int encoding) {
+ #endif
+ }
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+ 
+ static const CFStringEncodingConverter __CFICUBootstrap = {
+     .toBytes.standard = NULL,
+@@ -65,7 +65,7 @@ CF_PRIVATE const CFStringEncodingConverter *__CFStringEncodingGetExternalConvert
+     if (__CFIsPlatformConverterAvailable(encoding)) {
+         return &__CFPlatformBootstrap;
+     } else {
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         if (__CFStringEncodingGetICUName(encoding)) {
+             return &__CFICUBootstrap;
+         }
+diff --git a/Sources/CoreFoundation/CFPropertyList.c b/Sources/CoreFoundation/CFPropertyList.c
+index 4ce2c212..37029952 100644
+--- a/Sources/CoreFoundation/CFPropertyList.c
++++ b/Sources/CoreFoundation/CFPropertyList.c
+@@ -2325,7 +2325,7 @@ static CFStringEncoding encodingForXMLData(CFDataRef data, CFErrorRef *error, CF
+         if (len == 5 && (*base == 'u' || *base == 'U') && (base[1] == 't' || base[1] == 'T') && (base[2] == 'f' || base[2] == 'F') && (base[3] == '-') && (base[4] == '8'))
+             return kCFStringEncodingUTF8;
+         encodingName = CFStringCreateWithBytes(kCFAllocatorSystemDefault, base, len, kCFStringEncodingISOLatin1, false);
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         CFStringEncoding enc = CFStringConvertIANACharSetNameToEncoding(encodingName);
+         if (enc != kCFStringEncodingInvalidId) {
+             if (encodingName) {CFRelease(encodingName); }
+diff --git a/Sources/CoreFoundation/CFRunLoop.c b/Sources/CoreFoundation/CFRunLoop.c
+index 3a6a0aaa..a7552d08 100644
+--- a/Sources/CoreFoundation/CFRunLoop.c
++++ b/Sources/CoreFoundation/CFRunLoop.c
+@@ -456,7 +456,9 @@ CF_INLINE void __CFPortSetFree(__CFPortSet portSet) {
+ #elif TARGET_OS_BSD
+ 
+ #include <sys/types.h>
++#if !defined(__HAIKU__)
+ #include <sys/event.h>
++#endif
+ #include <sys/time.h>
+ #include <poll.h>
+ 
+@@ -469,18 +471,38 @@ CF_INLINE void __CFPortSetFree(__CFPortSet portSet) {
+ #define __CFPORT_UNPACK_W(port) ((uint32_t)((port) & 0xffffffff))
+ #define __CFPORT_UNPACK_R(port) ((uint32_t)((port) >> 32))
+ 
++#if defined(__HAIKU__)
++// Haiku's kqueue has no timer or user filters, so, as in libdispatch's Haiku event loop, a port
++// set is a list of pipe read ends waited on with ppoll(). A timer port is a flagged pointer to a
++// __CFTimerPort: a deadline, which the waiter turns into the ppoll() timeout, and a pipe, which
++// arming writes to so that a ppoll() already waiting picks up the new deadline.
++typedef struct ___CFPortSet {
++    pthread_mutex_t lock;
++    __CFPort *ports;
++    CFIndex used;
++    CFIndex size;
++} *__CFPortSet;
++
++typedef struct {
++    uint64_t deadline; // TSR, UINT64_MAX while disarmed; accessed atomically
++    __CFPort pipe;
++} __CFTimerPort;
++#else
+ typedef struct ___CFPortSet {
+     int kq;
+ } *__CFPortSet;
++#endif
+ #define CFPORTSET_NULL NULL
+ 
+ #define TIMEOUT_INFINITY UINT64_MAX
+ 
++#if !defined(__HAIKU__)
+ // Timers are not pipes; they are kevents on a parent kqueue.
+ // We must flag these to differentiate them from pipes, but we have
+ // to pack the (kqueue, timer ident) pair like a __CFPort.
+ #define __CFPORT_TIMER_PACK(ident, kq) \
+     ((1ULL << 63) | ((uint64_t)(ident) << 32) | ((uint32_t)(kq)))
++#endif
+ #define __CFPORT_IS_TIMER(port) ((port) & (1ULL << 63))
+ 
+ static __CFPort __CFPortAllocate(__unused uintptr_t guard) {
+@@ -517,6 +539,158 @@ CF_INLINE void __CFPortFree(__CFPort port, __unused uintptr_t guard) {
+     close((int)(__CFPORT_UNPACK_R(port)));
+ }
+ 
++#if defined(__HAIKU__)
++#define __CFPORT_TIMER(port) ((__CFTimerPort *)(uintptr_t)((port) & ~(1ULL << 63)))
++
++// Reads a port's pipe empty: wakeups coalesce, like a Mach port with a queue limit of 1.
++static void __CFPortDrain(__CFPort port) {
++    char buf[64];
++    ssize_t r;
++    do {
++        r = read((int)__CFPORT_UNPACK_R(port), buf, sizeof(buf));
++    } while (r > 0 || (r == -1 && errno == EINTR));
++}
++
++static __CFPort mk_timer_create(__unused __CFPortSet parent) {
++    __CFTimerPort *timer = malloc(sizeof(__CFTimerPort));
++    if (!timer) return CFPORT_NULL;
++    timer->deadline = UINT64_MAX;
++    timer->pipe = __CFPortAllocate(0);
++    if (timer->pipe == CFPORT_NULL) {
++        free(timer);
++        return CFPORT_NULL;
++    }
++    return (1ULL << 63) | (uint64_t)(uintptr_t)timer;
++}
++
++static kern_return_t mk_timer_arm(__CFPort port, uint64_t expire_tsr) {
++    __CFTimerPort *timer = __CFPORT_TIMER(port);
++    __atomic_store_n(&timer->deadline, expire_tsr, __ATOMIC_RELEASE);
++    __CFPortTrigger(timer->pipe);
++    return KERN_SUCCESS;
++}
++
++static kern_return_t mk_timer_cancel(__CFPort port, __unused const void *unused) {
++    __atomic_store_n(&__CFPORT_TIMER(port)->deadline, UINT64_MAX, __ATOMIC_RELEASE);
++    return KERN_SUCCESS;
++}
++
++static kern_return_t mk_timer_destroy(__CFPort port) {
++    __CFTimerPort *timer = __CFPORT_TIMER(port);
++    __CFPortFree(timer->pipe, 0);
++    free(timer);
++    return KERN_SUCCESS;
++}
++
++CF_INLINE __CFPortSet __CFPortSetAllocate(void) {
++    __CFPortSet set = calloc(1, sizeof(struct ___CFPortSet));
++    pthread_mutex_init(&set->lock, NULL);
++    return set;
++}
++
++static kern_return_t __CFPortSetInsert(__CFPort port, __CFPortSet set) {
++    if (port == CFPORT_NULL) return -1;
++    pthread_mutex_lock(&set->lock);
++    for (CFIndex i = 0; i < set->used; i++) {
++        if (set->ports[i] == port) {
++            pthread_mutex_unlock(&set->lock);
++            return KERN_SUCCESS;
++        }
++    }
++    if (set->used == set->size) {
++        set->size += 4;
++        set->ports = __CFSafelyReallocateWithAllocator(kCFAllocatorSystemDefault, set->ports, set->size * sizeof(__CFPort), 0, NULL);
++    }
++    set->ports[set->used++] = port;
++    pthread_mutex_unlock(&set->lock);
++    return KERN_SUCCESS;
++}
++
++static kern_return_t __CFPortSetRemove(__CFPort port, __CFPortSet set) {
++    if (port == CFPORT_NULL) return -1;
++    pthread_mutex_lock(&set->lock);
++    for (CFIndex i = 0; i < set->used; i++) {
++        if (set->ports[i] == port) {
++            memmove(&set->ports[i], &set->ports[i + 1], (set->used - i - 1) * sizeof(__CFPort));
++            set->used--;
++            break;
++        }
++    }
++    pthread_mutex_unlock(&set->lock);
++    return KERN_SUCCESS;
++}
++
++CF_INLINE void __CFPortSetFree(__CFPortSet set) {
++    pthread_mutex_destroy(&set->lock);
++    free(set->ports);
++    free(set);
++}
++
++// Waits for one port of the set (or just `port`) for up to `timeout` nanoseconds (0: poll,
++// TIMEOUT_INFINITY: forever). A due timer is disarmed and reported, as a one-shot mk_timer is; a
++// pipe port is read empty and reported. Returns false on timeout.
++static Boolean __CFRunLoopServiceFileDescriptors(__CFPortSet set, __CFPort port, uint64_t timeout, __CFPort *livePort) {
++    uint64_t start = mach_absolute_time();
++    uint64_t end = timeout == TIMEOUT_INFINITY ? UINT64_MAX : start + __CFTimeIntervalToTSR((CFTimeInterval)timeout / 1.0E9);
++    for (;;) {
++        CFIndex n = 1;
++        if (port == CFPORT_NULL) {
++            pthread_mutex_lock(&set->lock);
++            n = set->used;
++        }
++        __CFPort ports[n > 0 ? n : 1];
++        struct pollfd fds[n > 0 ? n : 1];
++        if (port == CFPORT_NULL) {
++            memcpy(ports, set->ports, n * sizeof(__CFPort));
++            pthread_mutex_unlock(&set->lock);
++        } else {
++            ports[0] = port;
++        }
++
++        uint64_t now = mach_absolute_time();
++        uint64_t wake = end;
++        for (CFIndex i = 0; i < n; i++) {
++            __CFPort fdPort = ports[i];
++            if (__CFPORT_IS_TIMER(ports[i])) {
++                __CFTimerPort *timer = __CFPORT_TIMER(ports[i]);
++                uint64_t deadline = __atomic_load_n(&timer->deadline, __ATOMIC_ACQUIRE);
++                if (deadline <= now && __atomic_compare_exchange_n(&timer->deadline, &deadline, UINT64_MAX, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
++                    if (livePort) *livePort = ports[i];
++                    return true;
++                }
++                if (deadline < wake) wake = deadline;
++                fdPort = timer->pipe;
++            }
++            fds[i] = (struct pollfd){ .fd = (int)__CFPORT_UNPACK_R(fdPort), .events = POLLIN };
++        }
++
++        struct timespec ts = {0, 0};
++        if (wake > now) {
++            uint64_t ns = (uint64_t)(__CFTSRToTimeInterval(wake - now) * 1.0E9);
++            ts.tv_sec = ns / 1000000000ULL;
++            ts.tv_nsec = ns % 1000000000ULL;
++        }
++        int r = ppoll(fds, n, wake == UINT64_MAX ? NULL : &ts, NULL);
++        if (r == -1) {
++            CFAssert2(errno == EINTR, __kCFLogAssertion, "%s(): error %d from ppoll", __PRETTY_FUNCTION__, errno);
++            if (errno != EINTR) return false;
++        }
++        for (CFIndex i = 0; r > 0 && i < n; i++) {
++            if (fds[i].revents == 0) continue;
++            if (__CFPORT_IS_TIMER(ports[i])) {
++                // The timer was (re)armed: take its new deadline on the next pass.
++                __CFPortDrain(__CFPORT_TIMER(ports[i])->pipe);
++                continue;
++            }
++            __CFPortDrain(ports[i]);
++            if (livePort) *livePort = ports[i];
++            return true;
++        }
++        if (end != UINT64_MAX && mach_absolute_time() >= end) return false;
++    }
++}
++
++#else
+ #define __CFPORT_TIMER_UNPACK_ID(port) (((port) >> 32) & 0x7fffffff)
+ #define __CFPORT_TIMER_UNPACK_KQ(port) ((port) & 0xffffffff)
+ #define MAX_TIMERS 16
+@@ -712,6 +886,7 @@ static Boolean __CFRunLoopServiceFileDescriptors(__CFPortSet set, __CFPort port,
+ 
+     return true;
+ }
++#endif // __HAIKU__
+ 
+ #else
+ #error "CFPort* stubs for this platform must be implemented
+diff --git a/Sources/CoreFoundation/CFRuntime.c b/Sources/CoreFoundation/CFRuntime.c
+index 5a5ee099..dbaf97f5 100644
+--- a/Sources/CoreFoundation/CFRuntime.c
++++ b/Sources/CoreFoundation/CFRuntime.c
+@@ -411,7 +411,7 @@ CF_INLINE CFRuntimeBase *_cf_aligned_calloc(size_t align, CFIndex size, const ch
+     
+ #if TARGET_OS_MAC
+     memory = malloc_zone_memalign(malloc_default_zone(), align, size);
+-#elif TARGET_OS_LINUX
++#elif TARGET_OS_LINUX || defined(__HAIKU__)
+     int result = posix_memalign((void **)&memory, /*alignment*/ align, size);
+     int error = errno;
+     enum { errorStringBufferLength = 64 };
+@@ -1126,6 +1126,12 @@ CF_PRIVATE Boolean __CFProcessIsRestricted(void) {
+     return issetugid();
+ }
+ 
++#if defined(__HAIKU__)
++CF_PRIVATE int __CFHaikuIsSetUGID(void) {
++    return getuid() != geteuid() || getgid() != getegid();
++}
++#endif
++
+ #if TARGET_OS_WIN32
+ #define kNilPthreadT  INVALID_HANDLE_VALUE
+ #else
+diff --git a/Sources/CoreFoundation/CFSocket.c b/Sources/CoreFoundation/CFSocket.c
+index 18bddcdc..9e01de61 100644
+--- a/Sources/CoreFoundation/CFSocket.c
++++ b/Sources/CoreFoundation/CFSocket.c
+@@ -1306,7 +1306,7 @@ manageSelectError(SInt32 selectError)
+ 
+ static void *__CFSocketManager(void * arg)
+ {
+-#if TARGET_OS_LINUX && !TARGET_OS_CYGWIN
++#if (TARGET_OS_LINUX && !TARGET_OS_CYGWIN) || defined(__HAIKU__)
+     pthread_setname_np(pthread_self(), "com.apple.CFSocket.private");
+ #elif !TARGET_OS_CYGWIN && !TARGET_OS_BSD
+     pthread_setname_np("com.apple.CFSocket.private");
+diff --git a/Sources/CoreFoundation/CFString.c b/Sources/CoreFoundation/CFString.c
+index a49dad4f..d382b628 100644
+--- a/Sources/CoreFoundation/CFString.c
++++ b/Sources/CoreFoundation/CFString.c
+@@ -436,7 +436,7 @@ CFStringEncoding __CFDefaultEightBitStringEncoding = kCFStringEncodingInvalidId;
+ 
+ #if TARGET_OS_MAC
+ #define __defaultEncoding kCFStringEncodingMacRoman
+-#elif TARGET_OS_LINUX || TARGET_OS_WASI
++#elif TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+ #define __defaultEncoding kCFStringEncodingUTF8
+ #elif TARGET_OS_WIN32
+ #define __defaultEncoding kCFStringEncodingWindowsLatin1
+@@ -6288,7 +6288,7 @@ enum {
+     CFFormatIncompleteSpecifierType = 43    /* special case for a trailing incomplete specifier */
+ };
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+ /* Only come in here if spec->type is CFFormatLongType or CFFormatDoubleType. Pass in 0 for width or precision if not specified. Returns false if couldn't do the format (with the assumption the caller falls back to unlocalized).
+ */
+ static Boolean __CFStringFormatLocalizedNumber(CFMutableStringRef output, CFLocaleRef locale, const CFPrintValue *values, const CFFormatSpec *spec, SInt32 width, SInt32 precision, Boolean hasPrecision) {
+@@ -7505,7 +7505,7 @@ static Boolean __CFStringAppendFormatCore(CFMutableStringRef outputString, CFStr
+ 	switch (specs[curSpec].type) {
+ 	case CFFormatLongType:
+ 	case CFFormatDoubleType:
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+             if (localizedFormatting && (specs[curSpec].flags & kCFStringFormatLocalizable)) {    // We have a locale, so we do localized formatting
+                 oldLength = __CFStringFormatOutputLengthIfNeeded();
+                 if (__CFStringFormatLocalizedNumber(outputString, (CFLocaleRef)formatOptions, values, &specs[curSpec], width, precision, hasPrecision)) {
+diff --git a/Sources/CoreFoundation/CFStringEncodingConverter.c b/Sources/CoreFoundation/CFStringEncodingConverter.c
+index 5aaf2873..52f8a9d0 100644
+--- a/Sources/CoreFoundation/CFStringEncodingConverter.c
++++ b/Sources/CoreFoundation/CFStringEncodingConverter.c
+@@ -533,7 +533,7 @@ CF_INLINE _CFEncodingConverter *__CFEncodingConverterFromDefinition(const CFStri
+             converter->toCanonicalUnicode = __CFToCanonicalUnicodeCheapMultiByteWrapper;
+             break;
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         case kCFStringEncodingConverterICU:
+             converter->toBytes = (_CFToBytesProc)__CFStringEncodingGetICUName(encoding);
+             break;
+@@ -601,7 +601,7 @@ static const _CFEncodingConverter *__CFGetConverter(uint32_t encoding) {
+ 	case kCFStringEncodingUTF8: commonConverterSlot = (const _CFEncodingConverter **)&(commonConverters[0]); break;
+ 
+ 	    /* the switch here should avoid possible bootstrap issues in the default: case below when invoked from CFStringGetSystemEncoding() */
+-#if TARGET_OS_MAC || TARGET_OS_LINUX
++#if TARGET_OS_MAC || TARGET_OS_LINUX || defined(__HAIKU__)
+ 	case kCFStringEncodingMacRoman: commonConverterSlot = (const _CFEncodingConverter **)&(commonConverters[1]); break;
+ #elif TARGET_OS_WIN32
+ 	case kCFStringEncodingWindowsLatin1: commonConverterSlot = (const _CFEncodingConverter **)(&(commonConverters[1])); break;
+@@ -699,7 +699,7 @@ uint32_t CFStringEncodingUnicodeToBytes(uint32_t encoding, uint32_t flags, const
+             }
+         }
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         if (kCFStringEncodingConverterICU == converter->definition->encodingClass) return __CFStringEncodingICUToBytes((const char *)converter->toBytes, flags, characters, numChars, usedCharLen, bytes, maxByteLen, usedByteLen);
+ #endif
+ 
+@@ -844,7 +844,7 @@ uint32_t CFStringEncodingBytesToUnicode(uint32_t encoding, uint32_t flags, const
+ 
+     if (!converter) return kCFStringEncodingConverterUnavailable;
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (kCFStringEncodingConverterICU == converter->definition->encodingClass) return __CFStringEncodingICUToUnicode((const char *)converter->toBytes, flags, bytes, numBytes, usedByteLen, characters, maxCharLen, usedCharLen);
+ #endif
+ 
+@@ -888,7 +888,7 @@ CF_PRIVATE CFIndex CFStringEncodingCharLengthForBytes(uint32_t encoding, uint32_
+     const _CFEncodingConverter *converter = __CFGetConverter(encoding);
+ 
+     if (converter) {
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         if (kCFStringEncodingConverterICU == converter->definition->encodingClass) return __CFStringEncodingICUCharLength((const char *)converter->toBytes, flags, bytes, numBytes);
+ #endif
+         
+@@ -932,7 +932,7 @@ CF_PRIVATE CFIndex CFStringEncodingByteLengthForCharacters(uint32_t encoding, ui
+     const _CFEncodingConverter *converter = __CFGetConverter(encoding);
+ 
+     if (converter) {
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         if (kCFStringEncodingConverterICU == converter->definition->encodingClass) return __CFStringEncodingICUByteLength((const char *)converter->toBytes, flags, characters, numChars);
+ #endif
+ 
+@@ -1017,7 +1017,7 @@ CF_PRIVATE const CFStringEncoding *CFStringEncodingListOfAvailableEncodings(void
+     if (NULL == encodings) {
+         CFStringEncoding *list = (CFStringEncoding *)__CFBuiltinEncodings;
+         CFIndex numICUConverters = 0, numPlatformConverters = 0;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         CFStringEncoding *icuConverters = __CFStringEncodingCreateICUEncodings(NULL, &numICUConverters);
+ #else
+         CFStringEncoding *icuConverters = NULL;
+diff --git a/Sources/CoreFoundation/CFStringEncodingDatabase.c b/Sources/CoreFoundation/CFStringEncodingDatabase.c
+index 09f2cb55..9c65a47d 100644
+--- a/Sources/CoreFoundation/CFStringEncodingDatabase.c
++++ b/Sources/CoreFoundation/CFStringEncodingDatabase.c
+@@ -780,7 +780,7 @@ static const char * const __CFOtherNameList[] = {
+ #endif /* TARGET_OS_OSX || TARGET_OS_LINUX || TARGET_OS_WIN32 || TARGET_OS_BSD */
+ 
+ CF_PRIVATE CFStringEncoding __CFStringEncodingGetMostCompatibleMacScript(CFStringEncoding encoding) {
+-#if TARGET_OS_OSX || TARGET_OS_LINUX
++#if TARGET_OS_OSX || TARGET_OS_LINUX || defined(__HAIKU__)
+     switch (encoding & 0x0F00) {
+         case 0: return encoding & 0xFF; break; // Mac scripts
+ 
+diff --git a/Sources/CoreFoundation/CFStringUtilities.c b/Sources/CoreFoundation/CFStringUtilities.c
+index dbc3726a..960d9b38 100644
+--- a/Sources/CoreFoundation/CFStringUtilities.c
++++ b/Sources/CoreFoundation/CFStringUtilities.c
+@@ -18,7 +18,7 @@
+ #include "CFString_Internal.h"
+ #include <limits.h>
+ #include <stdlib.h>
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+ #include <_foundation_unicode/ucol.h>
+ #include <_foundation_unicode/ucoleitr.h>
+ #endif
+@@ -111,7 +111,7 @@ CFStringEncoding CFStringConvertIANACharSetNameToEncoding(CFStringRef charsetNam
+ 
+     encoding = __CFStringEncodingGetFromCanonicalName(name);
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (kCFStringEncodingInvalidId == encoding) encoding = __CFStringEncodingGetFromICUName(name);
+ #endif
+     
+@@ -262,7 +262,7 @@ CFStringEncoding CFStringGetMostCompatibleMacStringEncoding(CFStringEncoding enc
+ 
+ #define kCFStringCompareAllocationIncrement (128)
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+ 
+ // -------------------------------------------------------------------------------------------------
+ //	CompareSpecials - ignore case & diacritic differences
+@@ -425,7 +425,7 @@ static UCollator *__CFStringCopyDefaultCollator(CFLocaleRef compareLocale) {
+     return collator;
+ }
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+ static void __collatorFinalize(UCollator *collator) {
+     CFLocaleRef locale = _CFGetTSD(__CFTSDKeyCollatorLocale);
+     _CFSetTSD(__CFTSDKeyCollatorUCollator, NULL, NULL);
+@@ -578,7 +578,7 @@ CF_PRIVATE CFComparisonResult _CFCompareStringsWithLocale(CFStringInlineBuffer *
+     CFRange range1 = str1Range;
+     CFRange range2 = str2Range;
+     SInt32 order;
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     Boolean isEqual;
+     bool forcedOrdering = ((options & kCFCompareForcedOrdering) ? true : false);
+ 
+@@ -611,7 +611,7 @@ CF_PRIVATE CFComparisonResult _CFCompareStringsWithLocale(CFStringInlineBuffer *
+ 	range2.location = __extendLocationBackward(range2.location - 1, str2, nonBaseBMP, punctBMP);
+     }
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     // First we try to use the last one used on this thread, if the locale is the same,
+     // otherwise we try to check out a default one, or then we create one.
+     UCollator *threadCollator = _CFGetTSD(__CFTSDKeyCollatorUCollator);
+@@ -633,7 +633,7 @@ CF_PRIVATE CFComparisonResult _CFCompareStringsWithLocale(CFStringInlineBuffer *
+ 	range1.length = (str1Range.location + str1Range.length) - range1.location;
+ 	range2.length = (str2Range.location + str2Range.length) - range2.location;
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+         if ((NULL != collator) && (__CompareTextDefault(collator, options, characters1, range1.length, characters2, range2.length, &isEqual, &order) == 0 /* noErr */)) {
+             compResult = ((isEqual && !forcedOrdering) ? kCFCompareEqualTo : ((order < 0) ? kCFCompareLessThan : kCFCompareGreaterThan));
+         } else
+@@ -709,7 +709,7 @@ CF_PRIVATE CFComparisonResult _CFCompareStringsWithLocale(CFStringInlineBuffer *
+                 }
+             }
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+             if ((NULL != collator) && (__CompareTextDefault(collator, options, characters1, range1.length, characters2, range2.length, &isEqual, &order) ==  0 /* noErr */)) {
+                 if (isEqual) {
+                     if (forcedOrdering && (kCFCompareEqualTo == compResult) && (0 != order)) compResult = ((order < 0) ? kCFCompareLessThan : kCFCompareGreaterThan);
+@@ -753,7 +753,7 @@ CF_PRIVATE CFComparisonResult _CFCompareStringsWithLocale(CFStringInlineBuffer *
+         if (buffer2Len > 0) CFAllocatorDeallocate(kCFAllocatorSystemDefault, buffer2);
+     }
+ 
+-#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || TARGET_OS_WASI
++#if TARGET_OS_MAC || TARGET_OS_WIN32 || TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WASI
+     if (collator == threadCollator) {
+ 	// do nothing, already cached
+     } else {
+diff --git a/Sources/CoreFoundation/CFTimeZone.c b/Sources/CoreFoundation/CFTimeZone.c
+index 931664bc..8cf8148b 100644
+--- a/Sources/CoreFoundation/CFTimeZone.c
++++ b/Sources/CoreFoundation/CFTimeZone.c
+@@ -28,9 +28,9 @@
+ #if TARGET_OS_MAC || TARGET_OS_LINUX || TARGET_OS_BSD || TARGET_OS_WASI
+ #include <dirent.h>
+ #include <unistd.h>
+-#if !TARGET_OS_ANDROID && !TARGET_OS_WASI
++#if !TARGET_OS_ANDROID && !TARGET_OS_WASI && !defined(__HAIKU__)
+ #include <sys/fcntl.h>
+-#elif TARGET_OS_WASI
++#elif TARGET_OS_WASI || defined(__HAIKU__)
+ #include <fcntl.h>
+ #else
+ #include <sys/endian.h>
+diff --git a/Sources/CoreFoundation/CFURL.c b/Sources/CoreFoundation/CFURL.c
+index a974ae1a..d07e7bcf 100644
+--- a/Sources/CoreFoundation/CFURL.c
++++ b/Sources/CoreFoundation/CFURL.c
+@@ -4433,7 +4433,7 @@ CF_EXPORT CFStringRef CFURLCopyFileSystemPath(CFURLRef anURL, CFURLPathStyle pat
+     
+     CFStringRef result = NULL;
+     CFAllocatorRef alloc = CFGetAllocator(anURL);
+-#if TARGET_OS_MAC || TARGET_OS_LINUX
++#if TARGET_OS_MAC || TARGET_OS_LINUX || defined(__HAIKU__)
+     Boolean isCanonicalFileURL = false;
+     
+     if ( (pathStyle == kCFURLPOSIXPathStyle) && (CFURLGetBaseURL(anURL) == NULL) ) {
+diff --git a/Sources/CoreFoundation/CFUtilities.c b/Sources/CoreFoundation/CFUtilities.c
+index eed25f1a..29261996 100644
+--- a/Sources/CoreFoundation/CFUtilities.c
++++ b/Sources/CoreFoundation/CFUtilities.c
+@@ -836,7 +836,7 @@ typedef enum {
+ 
+ static bool also_do_stderr(const _cf_logging_style style) {
+     bool result = false;
+-#if TARGET_OS_LINUX || TARGET_OS_WIN32
++#if TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WIN32
+     // just log to stderr, other logging facilities are out
+     result = true;
+ #elif TARGET_OS_MAC
+diff --git a/Sources/CoreFoundation/CFXMLPreferencesDomain.c b/Sources/CoreFoundation/CFXMLPreferencesDomain.c
+index 4b02b1c1..4573ba74 100644
+--- a/Sources/CoreFoundation/CFXMLPreferencesDomain.c
++++ b/Sources/CoreFoundation/CFXMLPreferencesDomain.c
+@@ -105,7 +105,7 @@ static Boolean _createDirectory(CFURLRef dirURL, Boolean worldReadable) {
+     if (parentURL) CFRelease(parentURL);
+     if (!parentExists) return false;
+ 
+-#if TARGET_OS_OSX || TARGET_OS_LINUX
++#if TARGET_OS_OSX || TARGET_OS_LINUX || defined(__HAIKU__)
+     mode = worldReadable ? S_IRWXU|S_IRWXG|S_IROTH|S_IXOTH : S_IRWXU;
+ #else
+     mode = 0666;
+@@ -308,7 +308,7 @@ static Boolean _writeXMLFile(CFURLRef url, CFMutableDictionaryRef dict, Boolean
+         CFDataRef data = CFPropertyListCreateData(alloc, dict, desiredFormat, 0, NULL);
+         if (data) {
+             SInt32 mode;
+-#if TARGET_OS_OSX || TARGET_OS_LINUX
++#if TARGET_OS_OSX || TARGET_OS_LINUX || defined(__HAIKU__)
+             mode = isWorldReadable ? S_IRUSR|S_IWUSR|S_IRGRP|S_IROTH : S_IRUSR|S_IWUSR;
+ #else
+ 	    mode = 0666;
+diff --git a/Sources/CoreFoundation/include/ForSwiftFoundationOnly.h b/Sources/CoreFoundation/include/ForSwiftFoundationOnly.h
+index e2f4ab05..2160b8aa 100644
+--- a/Sources/CoreFoundation/include/ForSwiftFoundationOnly.h
++++ b/Sources/CoreFoundation/include/ForSwiftFoundationOnly.h
+@@ -504,7 +504,7 @@ CF_CROSS_PLATFORM_EXPORT int _CFOpenFile(const char *path, int opts);
+ static inline int _direntNameLength(struct dirent *entry) {
+ #ifdef _D_EXACT_NAMLEN  // defined on Linux
+     return _D_EXACT_NAMLEN(entry);
+-#elif TARGET_OS_LINUX || TARGET_OS_ANDROID || TARGET_OS_WASI
++#elif TARGET_OS_LINUX || TARGET_OS_ANDROID || TARGET_OS_WASI || defined(__HAIKU__)
+     return strlen(entry->d_name);
+ #else
+     return entry->d_namlen;
+@@ -517,16 +517,16 @@ static inline char *_direntName(struct dirent *entry) {
+ 
+ // major() and minor() might be implemented as macros or functions.
+ static inline unsigned int _dev_major(dev_t rdev) {
+-#if !TARGET_OS_WASI
++#if !TARGET_OS_WASI && !defined(__HAIKU__)
+     return major(rdev);
+ #else
+-    // WASI does not have device numbers
++    // WASI does not have device numbers (nor does Haiku: st_rdev is unused)
+     return 0;
+ #endif
+ }
+ 
+ static inline unsigned int _dev_minor(dev_t rdev) {
+-#if !TARGET_OS_WASI
++#if !TARGET_OS_WASI && !defined(__HAIKU__)
+     return minor(rdev);
+ #else
+     // WASI does not have device numbers
+diff --git a/Sources/CoreFoundation/internalInclude/CFBundle_Internal.h b/Sources/CoreFoundation/internalInclude/CFBundle_Internal.h
+index b087fca1..12117c7a 100644
+--- a/Sources/CoreFoundation/internalInclude/CFBundle_Internal.h
++++ b/Sources/CoreFoundation/internalInclude/CFBundle_Internal.h
+@@ -431,7 +431,7 @@ CF_PRIVATE const CFStringRef _kCFBundleUseAppleLocalizationsKey;
+ // The buffer must be PATH_MAX long or more.
+ static bool _CFGetPathFromFileDescriptor(int fd, char *path);
+ 
+-#if TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__OpenBSD__) && !defined(__FreeBSD__))
++#if TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__OpenBSD__) && !defined(__FreeBSD__) && !defined(__HAIKU__))
+ 
+ static bool _CFGetPathFromFileDescriptor(int fd, char *path) {
+     return fcntl(fd, F_GETPATH, path) != -1;
+diff --git a/Sources/CoreFoundation/internalInclude/CFInternal.h b/Sources/CoreFoundation/internalInclude/CFInternal.h
+index a3487931..042d82cf 100644
+--- a/Sources/CoreFoundation/internalInclude/CFInternal.h
++++ b/Sources/CoreFoundation/internalInclude/CFInternal.h
+@@ -103,7 +103,7 @@ CF_EXTERN_C_BEGIN
+ 
+ #if TARGET_OS_MAC || TARGET_OS_LINUX || TARGET_OS_BSD || TARGET_OS_WASI
+ 
+-#if TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__OpenBSD__)) || TARGET_OS_ANDROID
++#if TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__OpenBSD__) && !defined(__HAIKU__)) || TARGET_OS_ANDROID
+ #include <xlocale.h>
+ #endif // TARGET_OS_MAC || (TARGET_OS_BSD && !defined(__OpenBSD__)) || TARGET_OS_ANDROID
+ 
+@@ -831,7 +831,7 @@ CF_EXPORT CFIndex _CFLengthAfterDeletingPathExtension(UniChar *unichars, CFIndex
+ CF_PRIVATE CFArrayRef _CFCreateCFArrayByTokenizingString(const char *values, char delimiter);
+ 
+ #if __BLOCKS__
+-#if TARGET_OS_WIN32
++#if TARGET_OS_WIN32 || defined(__HAIKU__)
+ #define	DT_DIR		 4
+ #define	DT_REG		 8
+ #define DT_LNK          10
+@@ -1105,7 +1105,7 @@ CF_EXPORT bool _NS_pthread_equal(_CFThreadRef t1, _CFThreadRef t2);
+ 
+ #endif
+ 
+-#if TARGET_OS_LINUX
++#if TARGET_OS_LINUX || defined(__HAIKU__)
+ #define pthread_main_np _CFIsMainThread
+ #endif
+ 
+diff --git a/Sources/CoreFoundation/internalInclude/CFURL.inc.h b/Sources/CoreFoundation/internalInclude/CFURL.inc.h
+index 41d0753f..bf7fbca1 100644
+--- a/Sources/CoreFoundation/internalInclude/CFURL.inc.h
++++ b/Sources/CoreFoundation/internalInclude/CFURL.inc.h
+@@ -246,7 +246,7 @@
+                 } else if (!sawPercent) {
+                     flags |= POSIX_AND_URL_PATHS_MATCH;
+                 }
+-#elif TARGET_OS_LINUX || TARGET_OS_WIN32
++#elif TARGET_OS_LINUX || defined(__HAIKU__) || TARGET_OS_WIN32
+                 if (!sawPercent) {
+                     flags |= POSIX_AND_URL_PATHS_MATCH;
+                 }
+diff --git a/Sources/CoreFoundation/internalInclude/CoreFoundation_Prefix.h b/Sources/CoreFoundation/internalInclude/CoreFoundation_Prefix.h
+index 40a0d02a..237968ba 100644
+--- a/Sources/CoreFoundation/internalInclude/CoreFoundation_Prefix.h
++++ b/Sources/CoreFoundation/internalInclude/CoreFoundation_Prefix.h
+@@ -275,7 +275,7 @@ CF_INLINE uint64_t mach_absolute_time() {
+ #define malloc_default_zone() (void *)0
+ #endif // TARGET_OS_LINUX || TARGET_OS_BSD || TARGET_OS_WIN32 || TARGET_OS_WASI
+ 
+-#if TARGET_OS_LINUX || TARGET_OS_WIN32 || defined(__OpenBSD__) || TARGET_OS_WASI
++#if TARGET_OS_LINUX || TARGET_OS_WIN32 || defined(__OpenBSD__) || TARGET_OS_WASI || defined(__HAIKU__)
+ #define strtod_l(a,b,locale) strtod(a,b)
+ #define strtoul_l(a,b,c,locale) strtoul(a,b,c)
+ #define strtol_l(a,b,c,locale) strtol(a,b,c)
+@@ -340,9 +340,16 @@ CF_INLINE size_t malloc_size(void *memblock) {
+ #define __strong
+ #define __weak
+ 
+-#if defined(__OpenBSD__)
++#if defined(__OpenBSD__) || defined(__HAIKU__)
+ #define strtoll_l(a,b,c,locale) strtoll(a,b,c)
+ #endif
++
++#if defined(__HAIKU__)
++// Haiku's libbsd issetugid() always returns 1 (src/libs/bsd/issetugid.c), which would make CF
++// ignore the environment and the executable path. CFRuntime.c compares the real and effective IDs.
++#define issetugid __CFHaikuIsSetUGID
++CF_PRIVATE int __CFHaikuIsSetUGID(void);
++#endif
+ #endif
+ 
+ #if TARGET_OS_LINUX || TARGET_OS_BSD || TARGET_OS_WASI
+diff --git a/Sources/Foundation/FileManager+POSIX.swift b/Sources/Foundation/FileManager+POSIX.swift
+index 44eb0ae3..032c5c55 100644
+--- a/Sources/Foundation/FileManager+POSIX.swift
++++ b/Sources/Foundation/FileManager+POSIX.swift
+@@ -119,6 +119,21 @@ extension FileManager {
+                 return nil
+             }
+             urls = mountPoints(statBuf, Int(fsCount))
++#elseif os(Haiku)
++        // shortcut: Haiku mounts its volumes on directories in /, so the mount points are / and its
++        // entries on another device than /. Use next_dev() and the volumes' root nodes if a volume
++        // is ever mounted deeper.
++        var rootStat = stat()
++        guard stat("/", &rootStat) == 0, let entries = try? contentsOfDirectory(atPath: "/") else {
++            return nil
++        }
++        urls = [URL(fileURLWithPath: "/", isDirectory: true)]
++        for entry in entries.sorted() {
++            var entryStat = stat()
++            if stat("/" + entry, &entryStat) == 0 && entryStat.st_dev != rootStat.st_dev {
++                urls.append(URL(fileURLWithPath: "/" + entry, isDirectory: true))
++            }
++        }
+ #elseif os(WASI)
+         // Skip the first three file descriptors, which are reserved for stdin, stdout, and stderr.
+         var fd: __wasi_fd_t = 3
+diff --git a/Sources/Foundation/Host.swift b/Sources/Foundation/Host.swift
+index 1a4aeb41..aac7b594 100644
+--- a/Sources/Foundation/Host.swift
++++ b/Sources/Foundation/Host.swift
+@@ -295,7 +295,7 @@ open class Host: NSObject {
+             }
+             var hints = addrinfo()
+             hints.ai_family = PF_UNSPEC
+-#if os(macOS) || os(iOS) || os(Android) || os(OpenBSD) || canImport(Musl) || os(FreeBSD)
++#if os(macOS) || os(iOS) || os(Android) || os(OpenBSD) || canImport(Musl) || os(FreeBSD) || os(Haiku)
+             hints.ai_socktype = SOCK_STREAM
+ #else
+             hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+diff --git a/Sources/Foundation/NSCFTypeShims.swift b/Sources/Foundation/NSCFTypeShims.swift
+index 116bc820..bf093180 100644
+--- a/Sources/Foundation/NSCFTypeShims.swift
++++ b/Sources/Foundation/NSCFTypeShims.swift
+@@ -19,7 +19,7 @@ func _NSCFLockInit() -> _NSCFLock {
+ typealias _NSCFLock = Int32
+ func _NSCFLockInit() -> _NSCFLock { 0 }
+ 
+-#elseif os(Linux) || os(FreeBSD)
++#elseif os(Linux) || os(FreeBSD) || os(Haiku)
+ 
+ typealias _NSCFLock = Int32
+ func _NSCFLockInit() -> _NSCFLock { 0 }
+diff --git a/Sources/Foundation/NSLock.swift b/Sources/Foundation/NSLock.swift
+index a154e03c..972840ad 100644
+--- a/Sources/Foundation/NSLock.swift
++++ b/Sources/Foundation/NSLock.swift
+@@ -289,7 +289,7 @@ open class NSRecursiveLock: NSObject, NSLocking, @unchecked Sendable {
+         InitializeConditionVariable(timeoutCond)
+         InitializeSRWLock(timeoutMutex)
+ #else
+-#if CYGWIN || os(OpenBSD) || os(FreeBSD)
++#if CYGWIN || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var attrib : pthread_mutexattr_t? = nil
+ #else
+         var attrib = pthread_mutexattr_t()
+diff --git a/Sources/Foundation/NSPlatform.swift b/Sources/Foundation/NSPlatform.swift
+index 522375be..2b424264 100644
+--- a/Sources/Foundation/NSPlatform.swift
++++ b/Sources/Foundation/NSPlatform.swift
+@@ -9,7 +9,7 @@
+ 
+ #if os(macOS) || os(iOS)
+ fileprivate let _NSPageSize = Int(vm_page_size)
+-#elseif os(Linux) || os(Android) || os(OpenBSD) || os(FreeBSD)
++#elseif os(Linux) || os(Android) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+ #if canImport(Android)
+ @preconcurrency import Android
+ #endif
+diff --git a/Sources/Foundation/Port.swift b/Sources/Foundation/Port.swift
+index 9e7bcfb3..f8bd3cd8 100644
+--- a/Sources/Foundation/Port.swift
++++ b/Sources/Foundation/Port.swift
+@@ -106,7 +106,7 @@ fileprivate let FOUNDATION_SOCK_STREAM = SOCK_STREAM
+ fileprivate let FOUNDATION_IPPROTO_TCP = IPPROTO_TCP
+ #endif
+ 
+-#if canImport(Glibc) && !os(OpenBSD) && !os(FreeBSD)
++#if canImport(Glibc) && !os(OpenBSD) && !os(FreeBSD) && !os(Haiku)
+ @preconcurrency import Glibc
+ fileprivate let FOUNDATION_SOCK_STREAM = Int32(SOCK_STREAM.rawValue)
+ fileprivate let FOUNDATION_IPPROTO_TCP = Int32(IPPROTO_TCP)
+@@ -118,7 +118,7 @@ fileprivate let FOUNDATION_SOCK_STREAM = Int32(SOCK_STREAM)
+ fileprivate let FOUNDATION_IPPROTO_TCP = Int32(IPPROTO_TCP)
+ #endif
+ 
+-#if canImport(Glibc) && (os(OpenBSD) || os(FreeBSD))
++#if canImport(Glibc) && (os(OpenBSD) || os(FreeBSD) || os(Haiku))
+ @preconcurrency import Glibc
+ fileprivate let FOUNDATION_SOCK_STREAM = Int32(SOCK_STREAM)
+ fileprivate let FOUNDATION_IPPROTO_TCP = Int32(IPPROTO_TCP)
+@@ -187,7 +187,7 @@ fileprivate extension sockaddr_in {
+     init(settingLength: ()) {
+         self.init()
+         
+-        #if canImport(Darwin) || os(FreeBSD)
++        #if canImport(Darwin) || os(FreeBSD) || os(Haiku)
+         self.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+         #endif
+     }
+@@ -237,7 +237,7 @@ fileprivate extension sockaddr_in6 {
+     init(settingLength: ()) {
+         self.init()
+         
+-        #if canImport(Darwin) || os(FreeBSD)
++        #if canImport(Darwin) || os(FreeBSD) || os(Haiku)
+         self.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+         #endif
+     }
+diff --git a/Sources/Foundation/Process.swift b/Sources/Foundation/Process.swift
+index a13e7740..0e30ceab 100644
+--- a/Sources/Foundation/Process.swift
++++ b/Sources/Foundation/Process.swift
+@@ -83,10 +83,15 @@ private func findMaximumOpenFromProcSelfFD() -> CInt? {
+     var highestFDSoFar = CInt(0)
+ 
+     while let dirEntPtr = readdir(dirPtr) {
++#if os(Haiku)
++        // Swift does not import Haiku's d_name, a flexible array member.
++        let thisFD = CInt(String(cString: _direntName(dirEntPtr)))
++#else
+         var entryName = dirEntPtr.pointee.d_name
+         let thisFD = withUnsafeBytes(of: &entryName) { entryNamePtr -> CInt? in
+             CInt(String(decoding: entryNamePtr.prefix(while: { $0 != 0 }), as: Unicode.UTF8.self))
+         }
++#endif
+         highestFDSoFar = max(thisFD ?? -1, highestFDSoFar)
+     }
+ 
+@@ -100,7 +105,7 @@ func findMaximumOpenFD() -> CInt {
+     }
+ 
+     // We don't have /proc, let's go with the best estimate.
+-#if os(Linux)
++#if os(Linux) || os(Haiku)
+     return getdtablesize()
+ #else
+     return 4096
+@@ -774,7 +779,7 @@ open class Process: NSObject, @unchecked Sendable {
+         }
+ 
+         var taskSocketPair : [Int32] = [0, 0]
+-#if os(macOS) || os(iOS) || os(Android) || os(OpenBSD) || os(FreeBSD) || canImport(Musl)
++#if os(macOS) || os(iOS) || os(Android) || os(OpenBSD) || os(FreeBSD) || os(Haiku) || canImport(Musl)
+         socketpair(AF_UNIX, SOCK_STREAM, 0, &taskSocketPair)
+ #else
+         socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &taskSocketPair)
+@@ -932,7 +937,7 @@ open class Process: NSObject, @unchecked Sendable {
+         }
+ 
+         // Allocation of spawnattrs
+-#if canImport(Darwin) || os(OpenBSD) || os(FreeBSD)
++#if canImport(Darwin) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var spawnAttrs: posix_spawnattr_t? = nil
+ #elseif os(Android)
+         let spawnAttrs = _CFPosixSpawnAttrAlloc()
+@@ -961,6 +966,10 @@ open class Process: NSObject, @unchecked Sendable {
+                   fd != taskSocketPair[1] else {
+                     continue // Do not double-close descriptors, or close those pertaining to Pipes or FileHandles we want inherited.
+             }
++#if os(Haiku)
++            // Haiku's posix_spawn() fails with EBADF when a close action names a closed descriptor.
++            guard fcntl(fd, F_GETFD) != -1 else { continue }
++#endif
+             try _throwIfPosixError(_CFPosixSpawnFileActionsAddClose(fileActions, fd))
+         }
+ #endif
+diff --git a/Sources/Foundation/RunLoop.swift b/Sources/Foundation/RunLoop.swift
+index 0a476ea4..980104f2 100644
+--- a/Sources/Foundation/RunLoop.swift
++++ b/Sources/Foundation/RunLoop.swift
+@@ -120,7 +120,7 @@ open class RunLoop: NSObject {
+     // Make sure we honor the override -- var currentCFRunLoop will do so on platforms where overrides are available.
+ 
+     // TODO: This has been removed as public API in port to the package, because CoreFoundation cannot be available as both toolchain "CoreFoundation" and package "_CoreFoundation"
+-    #if os(Linux) || os(macOS) || os(iOS) || os(tvOS) || os(watchOS) || os(OpenBSD) || os(FreeBSD)
++    #if os(Linux) || os(macOS) || os(iOS) || os(tvOS) || os(watchOS) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+     internal var currentCFRunLoop: CFRunLoop { getCFRunLoop() }
+ 
+     internal func getCFRunLoop() -> CFRunLoop {
+diff --git a/Sources/Foundation/Thread.swift b/Sources/Foundation/Thread.swift
+index 7d7dda2d..eebb85f9 100644
+--- a/Sources/Foundation/Thread.swift
++++ b/Sources/Foundation/Thread.swift
+@@ -236,7 +236,7 @@ open class Thread : NSObject {
+         get { _attrStorage.value }
+         set { _attrStorage.value = newValue }
+     }
+-#elseif CYGWIN || os(OpenBSD) || os(FreeBSD)
++#elseif CYGWIN || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+     internal var _attr : pthread_attr_t? = nil
+ #else
+     internal var _attr = pthread_attr_t()
+@@ -262,6 +262,10 @@ open class Thread : NSObject {
+             pthread_attr_setscope(attr, Int32(PTHREAD_SCOPE_SYSTEM))
+             #endif
+             pthread_attr_setdetachstate(attr, Int32(PTHREAD_CREATE_DETACHED))
++            #if os(Haiku)
++            // Haiku's default thread stack is 256 KiB; give Threads Darwin's 512 KiB.
++            pthread_attr_setstacksize(attr, 512 * 1024)
++            #endif
+         }
+ #endif
+     }
+@@ -278,7 +282,7 @@ open class Thread : NSObject {
+             _status = .finished
+             return
+         }
+-#if CYGWIN || os(OpenBSD) || os(FreeBSD)
++#if CYGWIN || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         if let attr = self._attr {
+             _thread = self.withRetainedReference {
+               return _CFThreadCreate(attr, NSThreadStart, $0)
