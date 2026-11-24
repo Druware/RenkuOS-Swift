@@ -3,7 +3,7 @@
 # RenkuOS ones here) with -fblocks for aarch64-unknown-haiku, run each on the RenkuOS-build VM
 # and print its exit status and output. Usage: run.sh [test...] (default: all of $tests below).
 # haiku_stress is heavy: run it only when the VM is otherwise idle.
-# Needs: scripts/build-libdispatch-haiku.sh run first, and the VM up
+# Needs: libdispatch installed in the SDK by scripts/build-libdispatch-haiku.sh, and the VM up
 # (RenkuOS-on-Parallels/build-vm/vm-up.sh). Leaves nothing on the VM.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,6 +13,7 @@ bin=$root/build/host-llvm/bin
 sysroot=$root/sysroot/haiku-arm64
 up=$root/swift-corelibs-libdispatch/tests
 dispatch=$root/build/libdispatch-haiku-arm64
+sdk=$root/build/haiku-arm64-sdk/usr/lib/swift
 out=$dispatch/tests
 remote=/boot/home/dispatch-tests
 # dispatch_concur is left out: after its global and concurrent cases it calls
@@ -28,9 +29,9 @@ tests=${*:-"$upstream haiku_basics haiku_stress"}
 # include-fix: the stdatomic.h workaround from build-libdispatch-haiku.sh.
 # tests-inc/dispatch -> private/ gives the tests that need them <dispatch/private.h> and friends.
 cflags="-O1 -fblocks -Wall -Wno-deprecated-declarations -DLENIENT_DEADLINES=1 -DHAVE_CONFIG_H
-	$haiku_tls -I$dispatch/install/include -I$dispatch/tests-inc -I$up -I$dispatch/build
+	$haiku_tls -I$sdk -I$sdk/Block -I$dispatch/tests-inc -I$up -I$dispatch/build
 	-isystem $dispatch/include-fix"
-ldflags="$haiku_ldflags -L$dispatch/install/lib -ldispatch -lBlocksRuntime -lbsd"
+ldflags="$haiku_ldflags -L$sdk/haiku -ldispatch -lBlocksRuntime -lbsd"
 
 cc() {
 	echo "+ xcrun clang -target aarch64-unknown-haiku --sysroot=$sysroot --ld-path=$bin/ld.lld $*"
@@ -41,7 +42,7 @@ cc() {
 rm -rf "$out"
 mkdir -p "$out/lib" "$dispatch/tests-inc"
 ln -sfn "$root/swift-corelibs-libdispatch/private" "$dispatch/tests-inc/dispatch"
-cp "$dispatch/install/lib/libdispatch.so" "$dispatch/install/lib/libBlocksRuntime.so" "$out/lib/"
+cp "$sdk/haiku/libdispatch.so" "$sdk/haiku/libBlocksRuntime.so" "$out/lib/"
 echo "== build"
 # shellcheck disable=SC2086
 cc $cflags -c "$up/bsdtests.c" -o "$out/bsdtests.o"
@@ -57,11 +58,16 @@ done
 echo "== run on $(PRINT_IP=1 "$ssh")"
 "$ssh" "rm -rf $remote"
 SCP=1 "$ssh" -q -r "$out" "vm:$remote"
+failed=
 for t in $tests; do
 	echo "-- $t"
 	# NOLEAKS: bsdtests would otherwise try to run leaks(1). The timeout catches hangs; it
 	# must be SIGKILL, since dispatch blocks SIGTERM and a crashed team waits in debug_server.
-	"$ssh" "cd $remote && NOLEAKS=1 timeout -s KILL 120 ./$t > $t.out 2>&1; echo \"exit status: \$?\";
-		cat $t.out" || echo "(ssh failed: $?)"
+	# The remote command exits non-zero if the test did or printed a FAIL line.
+	"$ssh" "cd $remote && NOLEAKS=1 timeout -s KILL 120 ./$t > $t.out 2>&1; s=\$?;
+		echo \"exit status: \$s\"; cat $t.out; [ \$s -eq 0 ] && ! grep -q FAIL $t.out" ||
+		failed="$failed $t"
 done
 "$ssh" "rm -rf $remote"
+[ -z "$failed" ] || { echo "== FAILED:$failed"; exit 1; }
+echo "== RESULT: PASS"
