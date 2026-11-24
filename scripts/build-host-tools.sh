@@ -1,7 +1,10 @@
 #!/bin/sh
 # Build the host tools Xcode lacks, from the cloned sources, with Xcode's clang:
 # ninja and cmake into build/host-tools/, then ld.lld, llvm-ar, llvm-ranlib, llvm-objcopy,
-# llvm-strip and llvm-readelf into build/host-llvm/bin/. Re-running skips finished steps.
+# llvm-strip and llvm-readelf into build/host-llvm/bin/, plus the host tools the cross build of
+# llvm-project (build-llvm-haiku.sh) takes from there instead of building them natively:
+# llvm-tblgen, llvm-min-tblgen, clang-tblgen, llvm-config and llvm-nm. Re-running skips
+# finished steps.
 # Needs: Xcode command line tools, python3, make, and at least 50 GiB free (uses about 1 GB).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,15 +33,17 @@ if [ ! -x "$tools/bin/cmake" ]; then
 fi
 
 export PATH="$tools/bin:$PATH"
-if [ ! -f "$llvm/build.ninja" ]; then
+# Re-configures a tree from before clang-tblgen was added.
+if ! grep -qx 'LLVM_ENABLE_PROJECTS:STRING=clang;lld' "$llvm/CMakeCache.txt" 2>/dev/null; then
 	cmake -G Ninja -S "$root/llvm-project/llvm" -B "$llvm" \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
 		-DLLVM_ENABLE_ASSERTIONS=OFF \
-		-DLLVM_ENABLE_PROJECTS=lld \
+		-DLLVM_ENABLE_PROJECTS="clang;lld" \
 		-DLLVM_TARGETS_TO_BUILD="AArch64;X86" \
 		-DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
 		-DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF
 fi
-ninja -C "$llvm" lld llvm-ar llvm-ranlib llvm-objcopy llvm-strip llvm-readelf
+ninja -C "$llvm" lld llvm-ar llvm-ranlib llvm-objcopy llvm-strip llvm-readelf \
+	llvm-tblgen llvm-min-tblgen clang-tblgen llvm-config llvm-nm
 ls -l "$llvm/bin"

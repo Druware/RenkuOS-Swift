@@ -1,0 +1,89 @@
+diff --git a/clang/lib/Driver/ToolChains/Haiku.cpp b/clang/lib/Driver/ToolChains/Haiku.cpp
+index dd6ada8f569..f937d49d59a 100644
+--- a/clang/lib/Driver/ToolChains/Haiku.cpp
++++ b/clang/lib/Driver/ToolChains/Haiku.cpp
+@@ -62,6 +62,15 @@ void haiku::Linker::ConstructJob(Compilation &C, const JobAction &JA,
+   if (!Shared)
+     CmdArgs.push_back("--no-undefined");
+ 
++  // shortcut: RenkuOS's runtime_loader rejects lld's default four PT_LOADs;
++  // these flags give GNU ld's RX + RW layout. Drop once the fixed loader
++  // (RenkuOS branch arm64/loader-tlsdesc) is deployed.
++  if (Triple.isAArch64()) {
++    CmdArgs.push_back("--no-rosegment");
++    CmdArgs.push_back("-z");
++    CmdArgs.push_back("norelro");
++  }
++
+   if (Triple.isRISCV64()) {
+     CmdArgs.push_back("-X");
+     if (Args.hasArg(options::OPT_mno_relax))
+@@ -263,8 +272,9 @@ void Haiku::AddClangSystemIncludeArgs(const llvm::opt::ArgList &DriverArgs,
+                    "/boot/system/develop/headers/gnu"));
+   addSystemInclude(DriverArgs, CC1Args, concat(D.SysRoot,
+                    "/boot/system/develop/headers/posix"));
+-  addSystemInclude(DriverArgs, CC1Args, concat(D.SysRoot,
+-                   "/boot/system/develop/headers/gcc/include"));
++  // Not gcc/include: those are GCC's own builtin headers, which clang's
++  // resource headers replace (as on Linux); clang's stdatomic.h would
++  // include_next GCC's.
+   addSystemInclude(DriverArgs, CC1Args, concat(D.SysRoot,
+                    "/boot/system/develop/headers"));
+ }
+diff --git a/clang/test/Driver/haiku.c b/clang/test/Driver/haiku.c
+index aeb9519e947..5428431d8fc 100644
+--- a/clang/test/Driver/haiku.c
++++ b/clang/test/Driver/haiku.c
+@@ -35,7 +35,7 @@
+ // CHECK-C-HEADER-PATH: "-internal-isystem" "/boot/system/develop/headers/glibc"
+ // CHECK-C-HEADER-PATH: "-internal-isystem" "/boot/system/develop/headers/gnu"
+ // CHECK-C-HEADER-PATH: "-internal-isystem" "/boot/system/develop/headers/posix"
+-// CHECK-C-HEADER-PATH: "-internal-isystem" "/boot/system/develop/headers/gcc/include"
++// CHECK-C-HEADER-PATH-NOT: "/boot/system/develop/headers/gcc/include"
+ // CHECK-C-HEADER-PATH: "-internal-isystem" "/boot/system/develop/headers"
+ 
+ // Check x86_64-unknown-haiku, X86_64
+@@ -80,6 +80,12 @@
+ // RUN:   | FileCheck -check-prefix=RISCV64-FLAGS %s
+ // RISCV64-FLAGS: "-X" "--no-relax"
+ 
++// Check aarch64 defaults: emulated TLS and GNU ld's segment layout
++// RUN: %clang --target=aarch64-unknown-haiku -### %s 2>&1 \
++// RUN:   | FileCheck -check-prefix=AARCH64-FLAGS %s
++// AARCH64-FLAGS: "-cc1" {{.*}}"-femulated-tls"
++// AARCH64-FLAGS: "--no-rosegment" "-z" "norelro"
++
+ // Check passing LTO flags to the linker
+ // RUN: %clang --target=x86_64-unknown-haiku -flto -### %s 2>&1 \
+ // RUN:   | FileCheck -check-prefix=CHECK-LTO-FLAGS %s
+diff --git a/clang/tools/driver/cc1depscan_main.cpp b/clang/tools/driver/cc1depscan_main.cpp
+index 8fb45c8d4ad..fab5fe5fd34 100644
+--- a/clang/tools/driver/cc1depscan_main.cpp
++++ b/clang/tools/driver/cc1depscan_main.cpp
+@@ -62,7 +62,7 @@
+ 
+ #if LLVM_ON_UNIX
+ #include <sys/file.h>
+-#include <sys/signal.h>
++#include <signal.h>
+ #include <unistd.h>
+ #endif // LLVM_ON_UNIX
+ 
+diff --git a/llvm/include/llvm/TargetParser/Triple.h b/llvm/include/llvm/TargetParser/Triple.h
+index f183f49f17f..4a7f8fa17f6 100644
+--- a/llvm/include/llvm/TargetParser/Triple.h
++++ b/llvm/include/llvm/TargetParser/Triple.h
+@@ -1174,8 +1174,12 @@ public:
+   ///
+   /// Note: Android API level 29 (10) introduced ELF TLS.
+   bool hasDefaultEmulatedTLS() const {
++    // shortcut: RenkuOS's runtime_loader rejects R_AARCH64_TLSDESC, so aarch64
++    // Haiku uses emulated TLS. Drop once the TLSDESC-capable loader (RenkuOS
++    // branch arm64/loader-tlsdesc) is deployed.
+     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
+-           isWindowsCygwinEnvironment() || isOHOSFamily();
++           isWindowsCygwinEnvironment() || isOHOSFamily() ||
++           (isOSHaiku() && isAArch64());
+   }
+ 
+   /// True if the target uses TLSDESC by default.
