@@ -1,0 +1,100 @@
+#!/bin/sh
+# Cross-compile the Swift 6.4.3 stdlib and runtime for aarch64-unknown-haiku on this Mac with
+# Xcode's Swift and clang (no Swift compiler is built), and install it into
+# build/haiku-arm64-sdk/usr/lib/swift. This is upstream's stdlib-only CMake build (the one
+# build-script drives, as in cmake/caches/Runtime-*.cmake) configured directly.
+# Needs: sysroot/haiku-arm64 (scripts/extract-sysroot.sh; attached here if it is not),
+# build/host-tools and build/host-llvm (scripts/build-host-tools.sh), Xcode, at least 40 GiB free.
+# Also links swiftrt.o into the sysroot (see the end). Re-running reuses the build tree; delete
+# build/stdlib-haiku-arm64 for a clean build.
+# Compile programs against the result with scripts/swiftc-haiku.sh.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+sysroot=$root/sysroot/haiku-arm64
+build=$root/build/stdlib-haiku-arm64
+prefix=$root/build/haiku-arm64-sdk/usr
+xcode_bin=$(dirname "$(xcrun -f swiftc)")
+llvm_bin=$root/build/host-llvm/bin
+export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
+
+df -h "$root"
+free_gib=$(df -g "$root" | awk 'NR == 2 { print $4 }')
+[ "$free_gib" -ge 40 ] || { echo "only $free_gib GiB free, need 40" >&2; exit 1; }
+
+if ! mount | grep -q " on $sysroot "; then
+	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
+fi
+
+. "$root/scripts/haiku-arm64-flags.sh"
+
+# shortcut: Xcode's swift-frontend only injects glibc.modulemap (module SwiftGlibc, which Glibc
+# re-exports) into the libc include directory for Linux, FreeBSD and OpenBSD, not for Haiku.
+# This clang VFS overlay does the same injection by hand; it is used for the build and installed
+# for programs that import Glibc. Interface verification does not get -Xcc flags, so it is off.
+# Drop both once the host compiler is one built from swift/ with isOSHaiku() added to
+# lib/ClangImporter/ClangIncludePaths.cpp.
+# glibc_vfs <resource dir with glibc.modulemap and SwiftGlibc.h> <output yaml>
+glibc_vfs() {
+	mkdir -p "$(dirname "$2")"
+	cat > "$2" <<-EOF
+	{ "version": 0, "roots": [ { "name": "$sysroot/boot/system/develop/headers/posix",
+	  "type": "directory", "contents": [
+	  { "name": "module.modulemap", "type": "file", "external-contents": "$1/glibc.modulemap" },
+	  { "name": "SwiftGlibc.h", "type": "file", "external-contents": "$1/SwiftGlibc.h" } ] } ] }
+	EOF
+}
+glibc_vfs "$build/lib/swift/haiku/aarch64" "$build/glibc-vfs.yaml"
+
+# CMake's Swift language is only for compiler sources written in Swift (it would probe Xcode's
+# swiftc for macOS), so it is kept off; the stdlib is compiled with SWIFT_NATIVE_SWIFT_TOOLS_PATH.
+cmake -G Ninja -S "$root/swift" -B "$build" \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_SYSTEM_NAME=Haiku -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+	-DCMAKE_SYSROOT="$sysroot" \
+	-DCMAKE_C_COMPILER="$xcode_bin/clang" -DCMAKE_CXX_COMPILER="$xcode_bin/clang++" \
+	-DCMAKE_C_COMPILER_TARGET=aarch64-unknown-haiku -DCMAKE_CXX_COMPILER_TARGET=aarch64-unknown-haiku \
+	-DCMAKE_ASM_COMPILER_TARGET=aarch64-unknown-haiku \
+	-DCMAKE_AR="$llvm_bin/llvm-ar" -DCMAKE_RANLIB="$llvm_bin/llvm-ranlib" \
+	-DCMAKE_C_FLAGS="$haiku_tls" -DCMAKE_CXX_FLAGS="$haiku_tls" \
+	-DCMAKE_EXE_LINKER_FLAGS="--ld-path=$llvm_bin/ld.lld $haiku_ldflags" \
+	-DCMAKE_SHARED_LINKER_FLAGS="--ld-path=$llvm_bin/ld.lld $haiku_ldflags" \
+	-DCMAKE_INSTALL_PREFIX="$prefix" \
+	-DCMAKE_Swift_COMPILER=CMAKE_Swift_COMPILER-NOTFOUND \
+	-DLLVM_DIR="$root/build/host-llvm/lib/cmake/llvm" \
+	-DSWIFT_HOST_VARIANT_SDK=HAIKU -DSWIFT_HOST_VARIANT_ARCH=aarch64 \
+	-DSWIFT_SDKS=HAIKU -DSWIFT_PRIMARY_VARIANT_SDK=HAIKU -DSWIFT_PRIMARY_VARIANT_ARCH=aarch64 \
+	-DSWIFT_SDK_HAIKU_ARCH_aarch64_PATH="$sysroot" \
+	-DSWIFT_NATIVE_SWIFT_TOOLS_PATH="$xcode_bin" \
+	-DSWIFT_NATIVE_CLANG_TOOLS_PATH="$xcode_bin" \
+	-DSWIFT_NATIVE_LLVM_TOOLS_PATH="$llvm_bin" \
+	-DSWIFT_BUILD_RUNTIME_WITH_HOST_COMPILER=YES \
+	-DSWIFT_USE_LINKER=lld \
+	-DSWIFT_INCLUDE_TOOLS=NO -DSWIFT_INCLUDE_TESTS=NO -DSWIFT_INCLUDE_DOCS=NO \
+	-DSWIFT_BUILD_SOURCEKIT=NO -DSWIFT_BUILD_REMOTE_MIRROR=NO \
+	-DSWIFT_BUILD_DYNAMIC_STDLIB=YES -DSWIFT_BUILD_STATIC_STDLIB=NO \
+	-DSWIFT_BUILD_DYNAMIC_SDK_OVERLAY=YES -DSWIFT_BUILD_STATIC_SDK_OVERLAY=NO \
+	-DSWIFT_STDLIB_ASSERTIONS=NO -DSWIFT_STDLIB_BUILD_PRIVATE=NO \
+	-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="-Xcc;$haiku_tls;-Xcc;-ivfsoverlay;-Xcc;$build/glibc-vfs.yaml;-no-verify-emitted-module-interface" \
+	-DSWIFT_ENABLE_EXPERIMENTAL_STRING_PROCESSING=YES \
+	-DSWIFT_PATH_TO_STRING_PROCESSING_SOURCE="$root/swift-experimental-string-processing" \
+	-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=YES \
+	-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=YES -DSWIFT_CONCURRENCY_GLOBAL_EXECUTOR=singlethreaded \
+	-DSWIFT_ENABLE_SYNCHRONIZATION=YES \
+	-DSWIFT_ENABLE_EXPERIMENTAL_DISTRIBUTED=NO -DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION=NO \
+	-DSWIFT_ENABLE_EXPERIMENTAL_DIFFERENTIABLE_PROGRAMMING=NO \
+	-DSWIFT_ENABLE_BACKTRACING=NO -DSWIFT_ENABLE_RUNTIME_MODULE=NO -DSWIFT_ENABLE_VOLATILE=NO \
+	-DSWIFT_ENABLE_DISPATCH=NO -DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=NO
+
+# swift-stdlib-haiku is not in "all" but owns the libstdc++ modulemap copy that install expects.
+ninja -C "$build" all swift-stdlib-haiku
+ninja -C "$build" install
+glibc_vfs "$prefix/lib/swift/haiku/aarch64" "$prefix/lib/swift/haiku/aarch64/glibc-vfs.yaml"
+# shortcut: Xcode ships no swift-autolink-extract, which swiftc needs to link ELF programs. It is
+# a mode of swift-frontend picked by argv[0]; swiftc-haiku.sh passes -tools-directory to find it.
+mkdir -p "$prefix/bin"
+ln -sf "$xcode_bin/swift-frontend" "$prefix/bin/swift-autolink-extract"
+# shortcut: with -sdk, swiftc links <sdk>/usr/lib/swift/haiku/aarch64/swiftrt.o, not the one in
+# -resource-dir. Link it into the sysroot until there is a real Swift SDK bundle layout.
+mkdir -p "$sysroot/usr/lib/swift/haiku/aarch64"
+ln -sf "$prefix/lib/swift/haiku/aarch64/swiftrt.o" "$sysroot/usr/lib/swift/haiku/aarch64/swiftrt.o"
+du -sh "$build" "$prefix"

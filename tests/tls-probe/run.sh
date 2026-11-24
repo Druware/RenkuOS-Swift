@@ -13,10 +13,7 @@ remote=/boot/home/tls-probe
 cases="hello tls_exe tls_lib tls_lib_emutls"
 
 sysroot=$root/sysroot/haiku-arm64
-h=$sysroot/boot/system/develop/headers
-# The driver searches os/support and os/locale before posix; on a case-insensitive disk their
-# String.h and Locale.h then shadow <string.h> and <locale.h>. Putting the C dirs first avoids it.
-cflags="-O1 -Wall -isystem $h/bsd -isystem $h/glibc -isystem $h/gnu -isystem $h/posix"
+cflags="-O1 -Wall"
 # lld's default four PT_LOADs, 64 KiB apart, leave more unused space between segments than
 # runtime_loader's map_image() accepts (B_BAD_DATA); this gives GNU ld's layout of RX + RW.
 cflags="$cflags -Wl,--no-rosegment,-z,norelro"

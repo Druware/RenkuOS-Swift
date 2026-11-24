@@ -1,0 +1,264 @@
+diff --git a/cmake/modules/SwiftConfigureSDK.cmake b/cmake/modules/SwiftConfigureSDK.cmake
+index 008ff5be..d49a8168 100644
+--- a/cmake/modules/SwiftConfigureSDK.cmake
++++ b/cmake/modules/SwiftConfigureSDK.cmake
+@@ -461,10 +461,10 @@ macro(configure_sdk_unix name architectures)
+         endif()
+         set(SWIFT_SDK_CYGWIN_ARCH_x86_64_TRIPLE "x86_64-unknown-windows-cygnus")
+       elseif("${prefix}" STREQUAL "HAIKU")
+-        if(NOT arch STREQUAL "x86_64")
++        if(NOT arch MATCHES "^(aarch64|x86_64)$")
+           message(FATAL_ERROR "unsupported arch for Haiku: ${arch}")
+         endif()
+-        set(SWIFT_SDK_HAIKU_ARCH_x86_64_TRIPLE "x86_64-unknown-haiku")
++        set(SWIFT_SDK_HAIKU_ARCH_${arch}_TRIPLE "${arch}-unknown-haiku")
+       elseif("${prefix}" STREQUAL "WASI")
+         if(NOT arch STREQUAL "wasm32")
+           message(FATAL_ERROR "unsupported arch for WebAssembly: ${arch}")
+diff --git a/stdlib/public/CommandLineSupport/CommandLine.cpp b/stdlib/public/CommandLineSupport/CommandLine.cpp
+index 4056e7e7..e9a8a6ed 100644
+--- a/stdlib/public/CommandLineSupport/CommandLine.cpp
++++ b/stdlib/public/CommandLineSupport/CommandLine.cpp
+@@ -530,6 +530,18 @@ static char **swift::getUnsafeArgvArgc(int *outArgLen) {
+   return ps->ps_argvstr;
+ }
+ 
++template <typename F>
++static void swift::enumerateUnsafeArgv(const F& body) { }
++#elif defined(__HAIKU__)
++// libroot exports the arguments it got from runtime_loader (not in its headers).
++extern "C" int __libc_argc;
++extern "C" char **__libc_argv;
++
++static char **swift::getUnsafeArgvArgc(int *outArgLen) {
++  *outArgLen = __libc_argc;
++  return __libc_argv;
++}
++
+ template <typename F>
+ static void swift::enumerateUnsafeArgv(const F& body) { }
+ #else // Add your favorite OS's command line arg grabber here.
+diff --git a/stdlib/public/Concurrency/Actor.cpp b/stdlib/public/Concurrency/Actor.cpp
+index 15633073..602db4ca 100644
+--- a/stdlib/public/Concurrency/Actor.cpp
++++ b/stdlib/public/Concurrency/Actor.cpp
+@@ -72,7 +72,7 @@
+ #include <unwind.h>
+ #endif
+ 
+-#if defined(__ELF__)
++#if defined(__ELF__) && !defined(__HAIKU__)
+ #include <sys/syscall.h>
+ #endif
+ 
+diff --git a/stdlib/public/Concurrency/Clock.cpp b/stdlib/public/Concurrency/Clock.cpp
+index 2d1e297b..6ca5929f 100644
+--- a/stdlib/public/Concurrency/Clock.cpp
++++ b/stdlib/public/Concurrency/Clock.cpp
+@@ -52,7 +52,7 @@ void swift_get_time(
+       clock_gettime(CLOCK_BOOTTIME, &continuous);
+ #elif defined(__APPLE__)
+       clock_gettime(CLOCK_MONOTONIC_RAW, &continuous);
+-#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__))
++#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__) || defined(__HAIKU__))
+       clock_gettime(CLOCK_MONOTONIC, &continuous);
+ #elif defined(_WIN32)
+       // This needs to match what swift-corelibs-libdispatch does
+@@ -85,7 +85,7 @@ void swift_get_time(
+       clock_gettime(CLOCK_MONOTONIC, &suspending);
+ #elif defined(__APPLE__)
+       clock_gettime(CLOCK_UPTIME_RAW, &suspending);
+-#elif defined(__wasi__)
++#elif defined(__wasi__) || defined(__HAIKU__)
+       clock_gettime(CLOCK_MONOTONIC, &suspending);
+ #elif (defined(__OpenBSD__) || defined(__FreeBSD__))
+       clock_gettime(CLOCK_UPTIME, &suspending);
+@@ -115,7 +115,7 @@ void swift_get_time(
+       return;
+     case swift_clock_id_wall:
+       struct timespec wall;
+-#if defined(__linux__) || defined(__APPLE__) || defined(__wasi__) || defined(__OpenBSD__) || defined(__FreeBSD__)
++#if defined(__linux__) || defined(__APPLE__) || defined(__wasi__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__HAIKU__)
+       clock_gettime(CLOCK_REALTIME, &wall);
+ #elif defined(_WIN32)
+       // This needs to match what swift-corelibs-libdispatch does
+@@ -155,7 +155,7 @@ switch (clock_id) {
+       clock_getres(CLOCK_BOOTTIME, &continuous);
+ #elif defined(__APPLE__)
+       clock_getres(CLOCK_MONOTONIC_RAW, &continuous);
+-#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__))
++#elif (defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__) || defined(__HAIKU__))
+       clock_getres(CLOCK_MONOTONIC, &continuous);
+ #elif defined(_WIN32)
+       continuous.tv_sec = 0;
+@@ -178,7 +178,7 @@ switch (clock_id) {
+       clock_getres(CLOCK_MONOTONIC_RAW, &suspending);
+ #elif defined(__APPLE__)
+       clock_getres(CLOCK_UPTIME_RAW, &suspending);
+-#elif defined(__wasi__)
++#elif defined(__wasi__) || defined(__HAIKU__)
+       clock_getres(CLOCK_MONOTONIC, &suspending);
+ #elif (defined(__OpenBSD__) || defined(__FreeBSD__))
+       clock_getres(CLOCK_UPTIME, &suspending);
+@@ -199,7 +199,7 @@ switch (clock_id) {
+     }
+     case swift_clock_id_wall: {
+       struct timespec wall;
+-#if defined(__linux__) || defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__)
++#if defined(__linux__) || defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__wasi__) || defined(__HAIKU__)
+       clock_getres(CLOCK_REALTIME, &wall);
+ #elif defined(_WIN32)
+       wall.tv_sec = 0;
+@@ -240,7 +240,7 @@ void swift_sleep(
+     delay = deadline - now;
+   }
+ #elif defined(__linux__) || defined(__APPLE__) || defined(__wasi__) \
+-  || defined(__OpenBSD__) || defined(__FreeBSD__)
++  || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__HAIKU__)
+   struct timespec ts;
+   ts.tv_sec = seconds;
+   ts.tv_nsec = nanoseconds;
+diff --git a/stdlib/public/Synchronization/CMakeLists.txt b/stdlib/public/Synchronization/CMakeLists.txt
+index 69754b9f..8e1e4c5a 100644
+--- a/stdlib/public/Synchronization/CMakeLists.txt
++++ b/stdlib/public/Synchronization/CMakeLists.txt
+@@ -87,6 +87,13 @@ set(SWIFT_SYNCHRONIZATION_OPENBSD_SOURCES
+   Mutex/OpenBSDImpl.swift
+ )
+ 
++# Haiku sources
++
++set(SWIFT_SYNCHRONIZATION_HAIKU_SOURCES
++  Mutex/HaikuImpl.swift
++  Mutex/Mutex.swift
++)
++
+ set(SWIFT_SYNCHRNOIZATION_SWIFT_FLAGS
+   ${SWIFT_STANDARD_LIBRARY_SWIFT_FLAGS}
+   "-enable-builtin-module"
+@@ -124,6 +131,8 @@ add_swift_target_library(swiftSynchronization ${SWIFT_STDLIB_LIBRARY_BUILD_TYPES
+     ${SWIFT_SYNCHRONIZATION_FREEBSD_SOURCES}
+   SWIFT_SOURCES_DEPENDS_OPENBSD
+     ${SWIFT_SYNCHRONIZATION_OPENBSD_SOURCES}
++  SWIFT_SOURCES_DEPENDS_HAIKU
++    ${SWIFT_SYNCHRONIZATION_HAIKU_SOURCES}
+   SWIFT_SOURCES_DEPENDS_FREESTANDING
+     Mutex/MutexUnavailable.swift
+ 
+@@ -151,6 +160,8 @@ add_swift_target_library(swiftSynchronization ${SWIFT_STDLIB_LIBRARY_BUILD_TYPES
+     Glibc
+   SWIFT_MODULE_DEPENDS_OPENBSD
+     Glibc
++  SWIFT_MODULE_DEPENDS_HAIKU
++    Glibc
+ 
+   SWIFT_COMPILE_FLAGS
+     ${SWIFT_SYNCHRNOIZATION_SWIFT_FLAGS}
+diff --git a/stdlib/public/Synchronization/Mutex/HaikuImpl.swift b/stdlib/public/Synchronization/Mutex/HaikuImpl.swift
+new file mode 100644
+index 00000000..27a573d2
+--- /dev/null
++++ b/stdlib/public/Synchronization/Mutex/HaikuImpl.swift
+@@ -0,0 +1,68 @@
++//===----------------------------------------------------------------------===//
++//
++// This source file is part of the Swift Atomics open source project
++//
++// Copyright (c) 2024 Apple Inc. and the Swift project authors
++// Licensed under Apache License v2.0 with Runtime Library Exception
++//
++// See https://swift.org/LICENSE.txt for license information
++// See https://swift.org/CONTRIBUTORS.txt for the list of Swift project authors
++//
++//===----------------------------------------------------------------------===//
++
++import Glibc
++
++@available(SwiftStdlib 6.0, *)
++@frozen
++@_staticExclusiveOnly
++@safe
++public struct _MutexHandle: ~Copyable {
++  @usableFromInline
++  @safe
++  let value: _Cell<pthread_mutex_t>
++
++  @available(SwiftStdlib 6.0, *)
++  @_alwaysEmitIntoClient
++  @_transparent
++  public init() {
++    // An unlocked Haiku pthread_mutex_t is plain data with no address-dependent
++    // state, so it can be initialized here and then moved into the cell.
++    var mx = pthread_mutex_t()
++    unsafe pthread_mutex_init(&mx, nil)
++    value = _Cell(mx)
++  }
++
++  @available(SwiftStdlib 6.0, *)
++  @_alwaysEmitIntoClient
++  @_transparent
++  internal borrowing func _lock() {
++    let r = unsafe pthread_mutex_lock(value._address)
++    if r != 0 {
++      fatalError("couldn't lock mutex: \(r)")
++    }
++  }
++
++  @available(SwiftStdlib 6.0, *)
++  @_alwaysEmitIntoClient
++  @_transparent
++  internal borrowing func _tryLock() -> Bool {
++    unsafe pthread_mutex_trylock(value._address) == 0
++  }
++
++  @available(SwiftStdlib 6.0, *)
++  @_alwaysEmitIntoClient
++  @_transparent
++  internal borrowing func _unlock() {
++    let r = unsafe pthread_mutex_unlock(value._address)
++    if r != 0 {
++      fatalError("couldn't unlock mutex: \(r)")
++    }
++  }
++
++  @available(SwiftStdlib 6.0, *)
++  @_alwaysEmitIntoClient
++  @_transparent
++  deinit {
++    unsafe pthread_mutex_destroy(value._address)
++  }
++}
+diff --git a/utils/build-script-impl b/utils/build-script-impl
+index cba4dec2..ba8b7d5a 100755
+--- a/utils/build-script-impl
++++ b/utils/build-script-impl
+@@ -470,6 +470,7 @@ function verify_host_is_supported() {
+       | openbsd-x86_64          \
+       | openbsd-aarch64         \
+       | cygwin-x86_64           \
++      | haiku-aarch64           \
+       | haiku-x86_64            \
+       | linux-x86_64            \
+       | linux-i686              \
+diff --git a/utils/swift_build_support/swift_build_support/targets.py b/utils/swift_build_support/swift_build_support/targets.py
+index c2ee75f6..4f5bfe4d 100644
+--- a/utils/swift_build_support/swift_build_support/targets.py
++++ b/utils/swift_build_support/swift_build_support/targets.py
+@@ -304,7 +304,7 @@ class StdlibDeploymentTarget(object):
+ 
+     Windows = Platform("windows", archs=["x86_64"])
+ 
+-    Haiku = Platform("haiku", archs=["x86_64"])
++    Haiku = Platform("haiku", archs=["aarch64", "x86_64"])
+ 
+     WASI = Platform("wasi", archs=["wasm32"])
+ 
+@@ -418,6 +418,8 @@ class StdlibDeploymentTarget(object):
+         elif system == 'Haiku':
+             if machine == 'x86_64':
+                 return StdlibDeploymentTarget.Haiku.x86_64
++            elif machine == 'arm64':
++                return StdlibDeploymentTarget.Haiku.aarch64
+ 
+         elif system == 'WASI':
+             if machine == 'wasm32':
