@@ -6,8 +6,8 @@
 # sysroot/haiku-arm64: Haiku's os/support/String.h and os/locale/Locale.h must not shadow
 # <string.h> and <locale.h>, which they do on the Mac's case-insensitive disk.
 # Needs: Docker Desktop (started here if it is not running), that image and that repo. Re-running
-# replaces the sysroot with a fresh copy (then re-run build-stdlib-haiku.sh, which links
-# swiftrt.o into it). After a reboot only the attach is needed:
+# replaces the sysroot with a fresh copy, then the build scripts can run again in their usual
+# order (see build-all.sh). After a reboot only the attach is needed:
 #   hdiutil attach -nobrowse -mountpoint sysroot/haiku-arm64 sysroot.sparseimage
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,7 +32,8 @@ trap 'docker rm "$c" >/dev/null' EXIT
 # Start from an empty image each time: detach and delete the old one, or the plain directory
 # an earlier version of this script made.
 if mount | grep -q " on $out "; then
-	diskutil eject "$out" >/dev/null
+	diskutil eject "$out" >/dev/null ||
+		{ echo "cannot eject $out; see who holds it with: lsof +f -- $out" >&2; exit 1; }
 fi
 rm -rf "$out" "$img"
 mkdir -p "$out"
@@ -56,10 +57,14 @@ ln -s ../../../../../../headers/c++ "$out/$gccdir/include/c++"
 # libexecinfo is not in the image's seed set, but Swift's Glibc module links it on Haiku and
 # RenkuOS installs it. libxml2 and curl (with the libraries they need at link time: libiconv;
 # nghttp2, libssh2, openssl3, libpsl, libidn, libintl, libunistring) are for swift-corelibs-
-# foundation's FoundationXML and FoundationNetworking. Unpacked in /tmp first so the image's
-# /system/.PackageInfo is kept.
+# foundation's FoundationXML and FoundationNetworking. Unpacked in the container's /tmp first so
+# the image's /system/.PackageInfo is kept, then sent out as a tar on stdout: a bind mount of a
+# path inside the sparse image would leave Docker Desktop's VM holding the volume, and the next
+# run's eject would fail. The tar is staged on the normal disk under build/.
 pkgs=$(cd "$root/../build-arm64/build-vm/repo/packages" && pwd)
-docker run --rm -v "$pkgs:/pkgs:ro" -v "$out/boot/system:/out" "$image" sh -ec '
+tarball=$root/build/sysroot-hpkgs.tar
+mkdir -p "$root/build"
+docker run --rm -v "$pkgs:/pkgs:ro" "$image" sh -ec '
 	mkdir /tmp/x
 	for p in libexecinfo-1.1-6-arm64 libexecinfo_devel-1.1-6-arm64 \
 		libxml2-2.15.3-1-arm64 libxml2_devel-2.15.3-1-arm64 \
@@ -68,8 +73,18 @@ docker run --rm -v "$pkgs:/pkgs:ro" -v "$out/boot/system:/out" "$image" sh -ec '
 		nghttp2-1.63.0-1-arm64 libssh2-1.11.1-1-arm64 openssl3-3.5.9-1-arm64 \
 		libpsl-0.21.5-1-arm64 libidn-1.38-1-arm64 gettext_libintl-1.0-1-arm64 \
 		libunistring-1.3-1-arm64; do
-		package extract -C /tmp/x /pkgs/$p.hpkg
+		package extract -C /tmp/x /pkgs/$p.hpkg >&2
 	done
 	rm /tmp/x/.PackageInfo
-	cp -a /tmp/x/. /out/'
+	tar -cf - -C /tmp/x .' > "$tarball"
+tar -xf "$tarball" -C "$out/boot/system"
+rm "$tarball"
+# build-stdlib-haiku.sh links the SDK's swiftrt.o into the sysroot (see the shortcut there). On a
+# re-run that link is restored here, since build-libdispatch-haiku.sh runs before the stdlib
+# script and already links the Dispatch overlay when a stdlib exists.
+rt=$root/build/haiku-arm64-sdk/usr/lib/swift/haiku/aarch64/swiftrt.o
+if [ -f "$rt" ]; then
+	mkdir -p "$out/usr/lib/swift/haiku/aarch64"
+	ln -sf "$rt" "$out/usr/lib/swift/haiku/aarch64/swiftrt.o"
+fi
 du -sh "$out"
