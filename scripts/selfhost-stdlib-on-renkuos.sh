@@ -1,14 +1,16 @@
 #!/bin/sh
 # Self-host test: rebuild libdispatch (C and BlocksRuntime), the Swift stdlib (Core,
 # SwiftOnoneSupport, Glibc, _StringProcessing, RegexBuilder, Synchronization, _Concurrency on the
-# dispatch executor, Observation) and libdispatch's Swift Dispatch overlay from source natively
-# on RenkuOS, with the RenkuOS-hosted toolchain (clang, clang++, swiftc, lld) and CMake and
-# ninja on the RenkuOS-build VM, then compile and run tests/swift-hello and tests/concurrency
-# against the natively built SDK. Runs on the Mac and drives the VM over ssh.sh.
+# dispatch executor, Observation, the C++ interop overlays Cxx and CxxStdlib) and libdispatch's
+# Swift Dispatch overlay from source natively on RenkuOS, with the RenkuOS-hosted toolchain
+# (clang, clang++, swiftc, lld) and CMake and ninja on the RenkuOS-build VM, then compile and run
+# tests/swift-hello and tests/concurrency against the natively built SDK. Runs on the Mac and
+# drives the VM over ssh.sh.
 # The configuration mirrors build-libdispatch-haiku.sh and build-stdlib-haiku.sh, without the
 # cross-only parts: no sysroot, target or linker flags (the native clang defaults to emulated TLS
-# and --no-rosegment -z norelro), no glibc VFS overlay (the native swift-frontend injects
-# glibc.modulemap for Haiku itself), interface verification left on, and no Xcode shortcuts.
+# and --no-rosegment -z norelro), no glibc or libstdc++ VFS overlay (the native swift-frontend
+# injects glibc.modulemap and libstdcxx.modulemap for Haiku itself), interface verification left
+# on, and no Xcode shortcuts.
 # Steps (default: all, in this order):
 #   copy   the toolchain directory and the three patched working trees (.git left out, not
 #          modified) to /boot/home/swift-selfhost on the VM;
@@ -17,9 +19,13 @@
 #   test   compile the test programs with the native swiftc and -resource-dir sdk/usr/lib/swift,
 #          run them, and show with strace which libswiftCore.so each program loaded; then
 #          tests/native-swift/foundation.swift against the native stdlib plus the cross-built
-#          Foundation (a copy of the toolchain's lib/swift with the native haiku/ over it);
-#   fetch  copy logs/ and a manifest of the native SDK to build/selfhost, and write the same
-#          manifest of the cross-built SDK there;
+#          Foundation (a copy of the toolchain's lib/swift with the native haiku/ over it); then
+#          tests/cxx-interop's cases and tests/native-swift/cxx.swift, compiled with the installed
+#          /boot/system/bin/swiftc (swift_lang_bin) and -resource-dir sdk/usr/lib/swift, which
+#          must load Cxx and CxxStdlib from the native SDK;
+#   fetch  copy logs/ and a manifest of the native SDK to build/selfhost, write the same
+#          manifest of the cross-built SDK there, and their size differences in
+#          cross-size-diff.txt;
 #   clean  delete the scratch directory on the VM.
 # Usage: selfhost-stdlib-on-renkuos.sh [step...]; BUILD_STEPS="..." picks build substeps
 # (dispatch_configure dispatch_c stdlib_configure stdlib_build stdlib_install overlay manifest).
@@ -48,8 +54,9 @@ cat > "$out/build-on-vm.sh" <<-'EOF'
 	set -u
 	R=/boot/home/swift-selfhost
 	tc=$R/toolchain/usr src=$R/src b=$R/build sdk=$R/sdk/usr logs=$R/logs
-	# swift-driver's temporary files stay in the scratch directory.
-	export TMPDIR=$R/tmp
+	# swift-driver's temporary files and the default module cache (XDG_CACHE_HOME, else
+	# ~/.cache) stay in the scratch directory.
+	export TMPDIR=$R/tmp XDG_CACHE_HOME=$R/tmp/cache
 	mkdir -p "$TMPDIR" "$logs" "$b"
 
 	timed() {
@@ -130,7 +137,7 @@ cat > "$out/build-on-vm.sh" <<-'EOF'
 			-DSWIFT_ENABLE_BACKTRACING=NO -DSWIFT_ENABLE_RUNTIME_MODULE=NO -DSWIFT_ENABLE_VOLATILE=NO \
 			-DSWIFT_ENABLE_DISPATCH=YES -DSWIFT_PATH_TO_LIBDISPATCH_SOURCE="$src/swift-corelibs-libdispatch" \
 			-Ddispatch_DIR="$b/libdispatch/cmake/modules" \
-			-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=NO
+			-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=YES
 	}
 	# swift-stdlib-haiku is not in "all" but owns the libstdc++ modulemap copy install expects.
 	stdlib_build() { ninja -C "$b/stdlib" -j8 all swift-stdlib-haiku; }
@@ -161,7 +168,8 @@ cat > "$out/test-on-vm.sh" <<-'EOF'
 	set -u
 	R=/boot/home/swift-selfhost
 	tc=$R/toolchain/usr sdk=$R/sdk/usr
-	export TMPDIR=$R/tmp
+	swiftc=$tc/bin/swiftc
+	export TMPDIR=$R/tmp XDG_CACHE_HOME=$R/tmp/cache
 	cd "$R/tests"
 	mkdir -p bin
 	fail=0
@@ -171,12 +179,13 @@ cat > "$out/test-on-vm.sh" <<-'EOF'
 		res=$1 o=$2
 		shift 2
 		echo "+ swiftc -resource-dir $res $* -o $o"
-		"$tc/bin/swiftc" -resource-dir "$res" "$@" -o "bin/$o" || { echo "compile of $o failed"; fail=1; return 1; }
+		"$swiftc" -resource-dir "$res" "$@" -o "bin/$o" || { echo "compile of $o failed"; fail=1; return 1; }
 		"$tc/bin/llvm-readelf" -d "bin/$o" | grep -E 'NEEDED|RUNPATH' | sed 's/^ *0x[0-9a-f]* //'
 		if "$tc/bin/llvm-readelf" -r "bin/$o" | grep R_AARCH64_TLS; then echo "TLS relocations in $o"; fail=1; fi
 	}
-	# run <expect: zero|nonzero|pass> <program> [args...]: runs it, prints status, stdout and
+	# run <expect: zero|nonzero|pass|lines> <program> [args...]: runs it, prints status, stdout and
 	# stderr, then the Swift and dispatch libraries runtime_loader opened for it (strace -l).
+	# lines: stdout must be exactly what expected <program> prints.
 	# A crashed team waits in debug_server, so the expected crash gets 15 s, and no strace: a
 	# crashed team traced by strace stays stopped after strace is killed, holding the pipe.
 	run() {
@@ -194,6 +203,7 @@ cat > "$out/test-on-vm.sh" <<-'EOF'
 		zero) [ "$status" -eq 0 ] || fail=1 ;;
 		nonzero) [ "$status" -ne 0 ] || fail=1 ;;
 		pass) [ "$status" -eq 0 ] && grep -qx PASS run.out || fail=1 ;;
+		lines) [ "$status" -eq 0 ] && [ "$(cat run.out)" = "$(expected "$p")" ] || { echo "expected:"; expected "$p"; fail=1; } ;;
 		esac
 		[ "$expect" = nonzero ] && return
 		echo "[libraries opened]"
@@ -203,10 +213,10 @@ cat > "$out/test-on-vm.sh" <<-'EOF'
 
 	res=$sdk/lib/swift
 	echo "== TLS relocations in the native SDK"
-	for f in "$res"/haiku/*.so; do
+	for f in "$res"/haiku/*.so "$res"/haiku/*.a; do
 		"$tc/bin/llvm-readelf" -r "$f" | grep -q R_AARCH64_TLS && { echo "TLS relocations in $f"; fail=1; }
 	done
-	echo "checked: $(ls "$res"/haiku/*.so | wc -l) libraries"
+	echo "checked: $(ls "$res"/haiku/*.so "$res"/haiku/*.a | wc -l) libraries"
 
 	echo "== swift-hello"
 	compile "$res" hello swift-hello/hello.swift && run zero hello
@@ -229,6 +239,56 @@ cat > "$out/test-on-vm.sh" <<-'EOF'
 	ffail=$fail
 	compile "$PWD/combo/lib/swift" foundation foundation.swift && run pass foundation
 	echo "== RESULT (foundation combo): $([ "$fail" -eq "$ffail" ] && echo PASS || echo FAIL)"
+
+	# C++ interop against the native Cxx, CxxStdlib, libcxxshim and libstdc++ module map, with the
+	# installed swiftc and the clang++ beside it, and no VFS overlay. The cases and their build
+	# follow tests/cxx-interop/run.sh, whose expected() gives the lines each must print.
+	echo "== C++ interop (native SDK, /boot/system/bin/swiftc)"
+	cfail=$fail
+	# compile set res to the combo's lib/swift.
+	res=$sdk/lib/swift swiftc=/boot/system/bin/swiftc
+	stc=$(dirname "$(dirname "$(readlink -f "$swiftc")")")
+	eval "$(sed -n '/^expected() {/,/^}/p' cxx-interop/run.sh)"
+	# swiftToCxx/, which the generated header includes, is copied by the compiler build, not built
+	# by the stdlib, so it comes from the installed toolchain.
+	cxx() {
+		echo "+ clang++ $*"
+		"$stc/bin/clang++" -std=c++2b -O1 -fPIC -Icxx-interop -I"$stc/lib/swift" "$@" ||
+			{ echo "clang++ failed"; fail=1; return 1; }
+	}
+	# icompile <output> <swiftc args...>: compile with interop on; -Rmodule-loading names the file
+	# of every module loaded, and each one under a lib/swift must be in the native SDK.
+	icompile() {
+		o=$1
+		shift
+		compile "$res" "$o" -cxx-interoperability-mode=default -Icxx-interop -diagnostic-style llvm \
+			-Xfrontend -Rmodule-loading "$@" 2> remarks.txt
+		status=$?
+		grep -v ': remark: ' remarks.txt
+		grep -E "remark: loaded module '(Cxx|CxxStdlib|CxxShim|CxxStdlibShim)'" remarks.txt
+		if grep -o "'[^']*/lib/swift/[^']*'" remarks.txt | grep -v "^'$res/"; then
+			echo "modules outside the native SDK loaded for $o"
+			fail=1
+			return 1
+		fi
+		return "$status"
+	}
+	for c in structs templates stdtypes sharedref; do
+		icompile "$c" "cxx-interop/$c.swift" && run lines "$c"
+	done
+	icompile modern -Xcc -std=c++2b cxx-interop/modern.swift && run lines modern
+	icompile expose.o -parse-as-library -module-name Expose -emit-clang-header-path bin/expose-Swift.h \
+		-Xfrontend -emit-clang-header-min-access -Xfrontend internal -c cxx-interop/expose.swift &&
+		cxx -Ibin -c cxx-interop/expose-main.cpp -o bin/expose-main.o &&
+		icompile expose bin/expose.o bin/expose-main.o && run lines expose
+	cxx -c cxx-interop/exception.cpp -o bin/exception-cxx.o &&
+		icompile exception cxx-interop/exception.swift bin/exception-cxx.o && run lines exception
+	# The default emulated TLS needs the package's haiku-emutls-once.o (scripts/haiku-emutls-once.cpp).
+	cxx -c cxx-interop/tls.cpp -o bin/tls-cxx.o &&
+		icompile tls cxx-interop/tls.swift bin/tls-cxx.o "$stc/lib/haiku-emutls-once.o" && run lines tls
+	# tests/native-swift's cxx case: a header of its own that includes <swift/bridging>.
+	icompile cxx-joined -Inative-swift/cxx native-swift/cxx.swift && run pass cxx-joined
+	echo "== RESULT (C++ interop): $([ "$fail" -eq "$cfail" ] && echo PASS || echo FAIL)"
 	exit "$fail"
 	EOF
 
@@ -245,7 +305,8 @@ for step in $steps; do
 		tar --no-xattrs --exclude .git -C "$root" -cf - \
 			swift swift-experimental-string-processing swift-corelibs-libdispatch |
 			"$ssh" "tar -C $R/src -xf -"
-		tar --no-xattrs -C "$root/tests" -cf - swift-hello concurrency |
+		tar --no-xattrs -C "$root/tests" -cf - swift-hello concurrency cxx-interop \
+			native-swift/cxx.swift native-swift/cxx |
 			"$ssh" "tar -C $R/tests -xf -"
 		SCP=1 "$ssh" -q "$root/tests/native-swift/foundation.swift" "vm:$R/tests/"
 		"$ssh" "du -sh $R/toolchain $R/src; df -h /boot/home | grep -E 'Free|Total'"
@@ -277,6 +338,14 @@ for step in $steps; do
 				"$root/build/host-llvm/bin/llvm-readelf" -d "$f" |
 					grep -E 'NEEDED|SONAME|RUNPATH' | sed 's/^ *0x[0-9a-f]* //'
 			done > "$out/cross-dynamic.txt")
+		# path native=<size> cross=<size> diff=<native - cross> for the files in both, then
+		# the files only in the native SDK and the C++ interop ones only in the cross SDK (Foundation
+		# is not rebuilt natively).
+		awk 'NR == FNR { n[$2] = $1; next }
+			$2 in n { print $2, "native=" n[$2], "cross=" $1, "diff=" n[$2] - $1; delete n[$2]; next }
+			/Cxx|cxxshim|libstdcxx|apinotes/ { print $2, "cross only" }
+			END { for (f in n) print f, "native only" }' \
+			"$out/logs/manifest.txt" "$out/cross-manifest.txt" | sort > "$out/cross-size-diff.txt"
 		;;
 	clean) "$ssh" "rm -rf $R" ;;
 	*) echo "unknown step $step" >&2; exit 1 ;;
