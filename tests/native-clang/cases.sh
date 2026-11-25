@@ -1,11 +1,13 @@
 #!/bin/sh
 # Runs on the RenkuOS VM, in the scratch directory tests/native-clang/run.sh copies here: one case
-# per call (cases.sh <version|a|b|c|d|e>), with the cross-built toolchain in ./toolchain and
-# nothing but the VM's own headers and libraries (/boot/system/develop/headers, /boot/system/lib).
+# per call (cases.sh <version|a|b|c|d|e>), with the cross-built toolchain in ./toolchain (or the
+# clang in $CLANG and the toolchain it resolves to) and nothing but the VM's own headers and
+# libraries (/boot/system/develop/headers, /boot/system/lib); e also uses LLVM's headers in
+# ./toolchain/include.
 # Prints every command before it runs; exits non-zero on the first failure.
 set -eu
-tc=$PWD/toolchain
-cc=$tc/bin/clang
+cc=${CLANG:-$PWD/toolchain/bin/clang}
+tc=$(dirname "$(dirname "$(readlink -f "$cc")")")
 cxx=$tc/bin/clang++
 readelf=$tc/bin/llvm-readelf
 
@@ -73,7 +75,7 @@ d)
 	;;
 e)
 	start=$(date +%s)
-	x "$cxx" -v -std=c++17 -O2 -DNDEBUG -I"$tc/include" -c APFloat.cpp -o APFloat.o
+	x "$cxx" -v -std=c++17 -O2 -DNDEBUG -I"$PWD/toolchain/include" -c APFloat.cpp -o APFloat.o
 	echo "compile time: $(( $(date +%s) - start )) s"
 	"$readelf" -h APFloat.o | grep -E 'Class|Machine|Type'
 	ls -l APFloat.cpp APFloat.o

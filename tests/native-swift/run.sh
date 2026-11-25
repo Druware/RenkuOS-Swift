@@ -26,6 +26,9 @@
 # fails if swiftc falls back to the legacy driver. Prints each case's commands, swiftc -v output
 # (jobs and link line) and exit status; exits 0 only if every case exits 0.
 # Usage: run.sh [case...] (default: all of them).
+# SWIFTC=<path on the VM> tests a swiftc already installed there instead (e.g. /boot/system/bin/swiftc
+# from the swift_lang_bin package): no toolchain is copied, and the other tools come from the
+# directory that swiftc resolves to.
 # Needs: scripts/build-swift-compiler-haiku.sh and build-swift-driver-haiku.sh done, and the VM up
 # (RenkuOS-on-Parallels/build-vm).
 # Leaves nothing on the VM. The scratch directory there is per run, since the VM is shared.
@@ -37,11 +40,14 @@ prefix=$root/build/haiku-arm64-toolchain/usr
 out=$root/build/native-swift-tests
 remote=/boot/home/native-swift-tests.$$
 cases=${*:-"version a b b-O c d d-O e f f-j4 macro predicate modules incr"}
+swiftc=${SWIFTC:-}
 
-[ -x "$prefix/bin/swift-frontend" ] ||
-	{ echo "no $prefix/bin/swift-frontend: run scripts/build-swift-compiler-haiku.sh" >&2; exit 1; }
-[ -x "$prefix/bin/swift-driver" ] ||
-	{ echo "no $prefix/bin/swift-driver: run scripts/build-swift-driver-haiku.sh" >&2; exit 1; }
+if [ -z "$swiftc" ]; then
+	[ -x "$prefix/bin/swift-frontend" ] ||
+		{ echo "no $prefix/bin/swift-frontend: run scripts/build-swift-compiler-haiku.sh" >&2; exit 1; }
+	[ -x "$prefix/bin/swift-driver" ] ||
+		{ echo "no $prefix/bin/swift-driver: run scripts/build-swift-driver-haiku.sh" >&2; exit 1; }
+fi
 rm -rf "$out"
 mkdir -p "$out"
 cp -R "$here"/*.swift "$here/greeter" "$here/shapes" "$here/incremental" "$here/cases.sh" "$out/"
@@ -52,14 +58,16 @@ trap '"$ssh" "rm -rf $remote" || echo "could not remove $remote from the VM" >&2
 "$ssh" "rm -rf $remote && mkdir -p $remote/toolchain"
 # tar keeps swiftc, clang++ and ld.lld as the symlinks they are installed as, and --no-xattrs
 # leaves out macOS metadata that Haiku's tar would warn about.
-tar --no-xattrs -C "$prefix" -cf - bin lib/swift lib/clang | "$ssh" "tar -C $remote/toolchain -xf -"
+if [ -z "$swiftc" ]; then
+	tar --no-xattrs -C "$prefix" -cf - bin lib/swift lib/clang | "$ssh" "tar -C $remote/toolchain -xf -"
+	"$ssh" "du -sh $remote/toolchain"
+fi
 tar --no-xattrs -C "$out" -cf - . | "$ssh" "tar -C $remote -xf -"
-"$ssh" "du -sh $remote/toolchain"
 
 fail=""
 for c in $cases; do
 	echo "== case $c"
-	status=$("$ssh" "cd $remote && timeout -s KILL 1200 sh cases.sh $c > $c.log 2>&1; echo \$?") ||
+	status=$("$ssh" "cd $remote && SWIFTC=$swiftc timeout -s KILL 1200 sh cases.sh $c > $c.log 2>&1; echo \$?") ||
 		status="ssh failed"
 	"$ssh" "cat $remote/$c.log"
 	echo "exit status: $status"

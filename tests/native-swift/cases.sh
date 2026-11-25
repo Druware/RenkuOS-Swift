@@ -1,14 +1,15 @@
 #!/bin/sh
 # Runs on the RenkuOS VM, in the scratch directory tests/native-swift/run.sh copies here: one case
 # per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro|predicate|modules|incr>), with the
-# cross-built toolchain in ./toolchain and only the VM's own headers and libraries besides it.
+# cross-built toolchain in ./toolchain (or the swiftc in $SWIFTC and the toolchain it resolves to)
+# and only the VM's own headers and libraries besides it.
 # swiftc is swift-driver (scripts/build-swift-driver-haiku.sh), with -v so its jobs and the link
 # line are printed; a compile fails if swiftc fell back to the legacy C++ driver, which warns.
 # Prints every command before it runs, and each compile's wall time; exits non-zero on the first
 # failure. Every program is run under timeout -s KILL, since a crashed team waits in debug_server.
 set -eu
-tc=$PWD/toolchain
-swiftc=$tc/bin/swiftc
+swiftc=${SWIFTC:-$PWD/toolchain/bin/swiftc}
+tc=$(dirname "$(dirname "$(readlink -f "$swiftc")")")
 readelf=$tc/bin/llvm-readelf
 # swift-driver's temporary directories go here, removed with this directory: the ones of jobs it
 # execs in place (--version, -help) are never removed by the driver.

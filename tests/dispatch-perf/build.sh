@@ -77,4 +77,7 @@ cc -fblocks -I"$src" -I"$src/src/BlocksRuntime" "$here/bench_dispatch.c" \
 	-L"$out/lib" -lmallocspin -ldispatch -lBlocksRuntime -lm -o "$out/bin/bench_dispatch_ms"
 # shellcheck disable=SC2086
 cc "$here/bench_prim.c" -L"$out/lib" -lmallocspin -ltls_emu $prim_defs -lgnu -o "$out/bin/bench_prim_ms"
+# libroot's heap mutexes: spin policies (lockbench.c) and cross-thread malloc (malloc_stress.c)
+cc "$here/lockbench.c" -o "$out/bin/lockbench"
+cc "$here/malloc_stress.c" -o "$out/bin/malloc_stress"
 echo "built $out"
