@@ -1,0 +1,33 @@
+diff --git a/Sources/SWBUtil/FSProxy.swift b/Sources/SWBUtil/FSProxy.swift
+index ca109a3..442806c 100644
+--- a/Sources/SWBUtil/FSProxy.swift
++++ b/Sources/SWBUtil/FSProxy.swift
+@@ -658,6 +658,9 @@ class LocalFS: FSProxy, @unchecked Sendable {
+         #if os(Windows)
+         // Implement ADS on Windows? See also https://github.com/swiftlang/swift-foundation/issues/1166
+         return []
++        #elseif os(Haiku)
++        // shortcut: Haiku has no listxattr/lgetxattr/lsetxattr (its attributes are fs_*_attr), so none are seen; port to fs_*_attr if a build needs them.
++        return []
+         #elseif os(FreeBSD)
+         // FreeBSD blocked on https://github.com/swiftlang/swift/pull/77836
+         return []
+@@ -701,6 +704,8 @@ class LocalFS: FSProxy, @unchecked Sendable {
+     func setExtendedAttribute(_ path: Path, key: String, value: ByteString) throws {
+         #if os(Windows)
+         // Implement ADS on Windows? See also https://github.com/swiftlang/swift-foundation/issues/1166
++        #elseif os(Haiku)
++        // shortcut: Haiku has no listxattr/lgetxattr/lsetxattr (its attributes are fs_*_attr), so none are seen; port to fs_*_attr if a build needs them.
+         #elseif os(FreeBSD)
+         // FreeBSD blocked on https://github.com/swiftlang/swift/pull/77836
+         #elseif os(OpenBSD)
+@@ -723,6 +728,9 @@ class LocalFS: FSProxy, @unchecked Sendable {
+         #if os(Windows)
+         // Implement ADS on Windows? See also https://github.com/swiftlang/swift-foundation/issues/1166
+         return nil
++        #elseif os(Haiku)
++        // shortcut: Haiku has no listxattr/lgetxattr/lsetxattr (its attributes are fs_*_attr), so none are seen; port to fs_*_attr if a build needs them.
++        return nil
+         #elseif os(FreeBSD)
+         // FreeBSD blocked on https://github.com/swiftlang/swift/pull/77836
+         return nil

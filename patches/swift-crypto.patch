@@ -1,0 +1,40 @@
+diff --git a/Sources/CCryptoBoringSSL/CMakeLists.txt b/Sources/CCryptoBoringSSL/CMakeLists.txt
+index 9e6985e..77eea5d 100644
+--- a/Sources/CCryptoBoringSSL/CMakeLists.txt
++++ b/Sources/CCryptoBoringSSL/CMakeLists.txt
+@@ -353,6 +353,9 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Windows" AND CMAKE_SYSTEM_PROCESSOR MATCHES "A
+     gen/bcm/vpaes-armv8-win.S
+     gen/crypto/chacha-armv8-win.S
+     gen/crypto/chacha20_poly1305_armv8-win.S)
++elseif(CMAKE_SYSTEM_NAME STREQUAL Haiku)
++  # No assembly for Haiku: the generic C implementations (and no CPU feature detection).
++  target_compile_definitions(CCryptoBoringSSL PUBLIC OPENSSL_NO_ASM)
+ else()
+    message(FATAL_ERROR "platform sources are not defined here for ${CMAKE_SYSTEM_NAME} on ${CMAKE_SYSTEM_PROCESSOR}")
+ endif()
+diff --git a/Sources/Crypto/CMakeLists.txt b/Sources/Crypto/CMakeLists.txt
+index ae0f045..ed964b6 100644
+--- a/Sources/Crypto/CMakeLists.txt
++++ b/Sources/Crypto/CMakeLists.txt
+@@ -97,7 +97,7 @@ add_library(Crypto
+ target_compile_definitions(Crypto PRIVATE
+   "$<$<COMPILE_LANGUAGE:Swift>:CRYPTO_IN_SWIFTPM>")
+ 
+-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "WASI" OR CMAKE_SYSTEM_NAME STREQUAL FreeBSD)
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "WASI" OR CMAKE_SYSTEM_NAME STREQUAL FreeBSD OR CMAKE_SYSTEM_NAME STREQUAL Haiku)
+   target_compile_definitions(Crypto PRIVATE
+     "$<$<COMPILE_LANGUAGE:Swift>:CRYPTO_IN_SWIFTPM_FORCE_BUILD_API>")
+ endif()
+diff --git a/Sources/_CryptoExtras/CMakeLists.txt b/Sources/_CryptoExtras/CMakeLists.txt
+index ce94df0..88d7676 100644
+--- a/Sources/_CryptoExtras/CMakeLists.txt
++++ b/Sources/_CryptoExtras/CMakeLists.txt
+@@ -68,7 +68,7 @@ add_library(_CryptoExtras
+ 
+ target_compile_options(_CryptoExtras PRIVATE -DCRYPTO_IN_SWIFTPM)
+ 
+-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "WASI" OR CMAKE_SYSTEM_NAME STREQUAL FreeBSD)
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "WASI" OR CMAKE_SYSTEM_NAME STREQUAL FreeBSD OR CMAKE_SYSTEM_NAME STREQUAL Haiku)
+   target_compile_options(_CryptoExtras PRIVATE -DCRYPTO_IN_SWIFTPM_FORCE_BUILD_API)
+ endif()
+ 

@@ -1,0 +1,13 @@
+diff --git a/Sources/X509/Lock.swift b/Sources/X509/Lock.swift
+index 550409f..1bbd27f 100644
+--- a/Sources/X509/Lock.swift
++++ b/Sources/X509/Lock.swift
+@@ -54,7 +54,7 @@ extension LockOperations {
+         #if os(Windows)
+         InitializeSRWLock(mutex)
+         #elseif (compiler(<6.1) && !os(WASI)) || (compiler(>=6.1) && _runtime(_multithreaded))
+-        #if os(OpenBSD) || os(FreeBSD)
++        #if os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var attr = pthread_mutexattr_t(bitPattern: 0)
+         #else
+         var attr = pthread_mutexattr_t()

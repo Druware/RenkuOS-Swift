@@ -1,0 +1,231 @@
+diff --git a/Sources/Basics/Cancellator.swift b/Sources/Basics/Cancellator.swift
+index b8ad51fe..a92325ef 100644
+--- a/Sources/Basics/Cancellator.swift
++++ b/Sources/Basics/Cancellator.swift
+@@ -79,7 +79,7 @@ public final class Cancellator: Cancellable, Sendable {
+                 action.__sigaction_u.__sa_handler = SIG_DFL
+                 #elseif canImport(Musl)
+                 action.__sa_handler.sa_handler = SIG_DFL
+-                #elseif os(Android)
++                #elseif os(Android) || os(Haiku)
+                 action.sa_handler = SIG_DFL
+                 #else
+                 action.__sigaction_handler = unsafeBitCast(
+diff --git a/Sources/Basics/Concurrency/AsyncProcess.swift b/Sources/Basics/Concurrency/AsyncProcess.swift
+index cf824adb..cdc73154 100644
+--- a/Sources/Basics/Concurrency/AsyncProcess.swift
++++ b/Sources/Basics/Concurrency/AsyncProcess.swift
+@@ -561,7 +561,7 @@ package final class AsyncProcess {
+         // Initialize the spawn attributes.
+         #if os(Android)
+         var attributes: posix_spawnattr_t! = nil
+-        #elseif canImport(Darwin) || os(OpenBSD) || os(FreeBSD)
++        #elseif canImport(Darwin) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var attributes: posix_spawnattr_t? = nil
+         #else
+         var attributes = posix_spawnattr_t()
+@@ -590,6 +590,12 @@ package final class AsyncProcess {
+             if i == SIGKILL || i == SIGSTOP {
+                 continue
+             }
++            #if os(Haiku)
++            // Haiku's SIGKILLTHR cannot be caught either; posix_spawn fails with EINVAL if it is in the set.
++            if i == SIGKILLTHR {
++                continue
++            }
++            #endif
+             sigaddset(&mostSignals, i)
+         }
+         posix_spawnattr_setsigdefault(&attributes, &mostSignals)
+@@ -608,7 +614,7 @@ package final class AsyncProcess {
+         // Setup the file actions.
+         #if os(Android)
+         var fileActions: posix_spawn_file_actions_t! = nil
+-        #elseif canImport(Darwin) || os(Android) || os(OpenBSD) || os(FreeBSD)
++        #elseif canImport(Darwin) || os(Android) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var fileActions: posix_spawn_file_actions_t? = nil
+         #else
+         var fileActions = posix_spawn_file_actions_t()
+diff --git a/Sources/Basics/DispatchTimeInterval+Extensions.swift b/Sources/Basics/DispatchTimeInterval+Extensions.swift
+index 4c74b3bc..4387d501 100644
+--- a/Sources/Basics/DispatchTimeInterval+Extensions.swift
++++ b/Sources/Basics/DispatchTimeInterval+Extensions.swift
+@@ -95,7 +95,7 @@ extension DispatchTimeInterval {
+ }
+ 
+ // remove when available to all platforms
+-#if os(Linux) || os(Windows) || os(Android) || os(OpenBSD) || os(FreeBSD)
++#if os(Linux) || os(Windows) || os(Android) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+ extension DispatchTime {
+     public func distance(to: DispatchTime) -> DispatchTimeInterval {
+         let final = to.uptimeNanoseconds
+diff --git a/Sources/Basics/Process.swift b/Sources/Basics/Process.swift
+index 763100aa..cb965eac 100644
+--- a/Sources/Basics/Process.swift
++++ b/Sources/Basics/Process.swift
+@@ -19,6 +19,7 @@ public enum OperatingSystem: Hashable, Sendable {
+     case android
+     case freebsd
+     case openbsd
++    case haiku
+     case unknown
+ }
+ 
+@@ -37,6 +38,8 @@ extension ProcessInfo {
+         .openbsd
+         #elseif os(Android)
+         .android
++        #elseif os(Haiku)
++        .haiku
+         #else
+         .unknown
+         #endif
+diff --git a/Sources/Basics/Triple+Basics.swift b/Sources/Basics/Triple+Basics.swift
+index a4e81b24..aa5d63c4 100644
+--- a/Sources/Basics/Triple+Basics.swift
++++ b/Sources/Basics/Triple+Basics.swift
+@@ -170,7 +170,7 @@ extension Triple {
+         switch os {
+         case _ where isDarwin():
+             return ".dylib"
+-        case .linux, .openbsd, .freebsd:
++        case .linux, .openbsd, .freebsd, .haiku:
+             return ".so"
+         case .win32:
+             return ".dll"
+diff --git a/Sources/CMakeLists.txt b/Sources/CMakeLists.txt
+index 523ddddd..6a4d326b 100644
+--- a/Sources/CMakeLists.txt
++++ b/Sources/CMakeLists.txt
+@@ -40,6 +40,7 @@ add_subdirectory(swift-build)
+ add_subdirectory(swift-experimental-sdk)
+ add_subdirectory(swift-sdk)
+ add_subdirectory(swift-package)
++add_subdirectory(swift-package-manager)
+ add_subdirectory(swift-package-collection)
+ add_subdirectory(swift-package-registry)
+ add_subdirectory(swift-run)
+diff --git a/Sources/Commands/SwiftTestCommand.swift b/Sources/Commands/SwiftTestCommand.swift
+index 19d3cffb..52f04a93 100644
+--- a/Sources/Commands/SwiftTestCommand.swift
++++ b/Sources/Commands/SwiftTestCommand.swift
+@@ -2030,6 +2030,8 @@ private var EXIT_NO_TESTS_FOUND: CInt {
+     EX_UNAVAILABLE
+ #elseif os(Windows)
+     ERROR_NOT_FOUND
++#elseif os(Haiku)
++    69 // EX_UNAVAILABLE: it is in <bsd/sysexits.h>, which the Glibc module does not include
+ #else
+ #warning("Platform-specific implementation missing: value for EXIT_NO_TESTS_FOUND unavailable")
+     return 2 // We're assuming that EXIT_SUCCESS = 0 and EXIT_FAILURE = 1.
+diff --git a/Sources/CoreCommands/Options.swift b/Sources/CoreCommands/Options.swift
+index 97ac8828..65f48704 100644
+--- a/Sources/CoreCommands/Options.swift
++++ b/Sources/CoreCommands/Options.swift
+@@ -554,7 +554,14 @@ public struct BuildOptions: ParsableArguments {
+         name: .customLong("build-system"),
+         help: "Specify the build system to use.",
+     )
+-    var _buildSystem: BuildSystemProvider.Kind = .swiftbuild
++    var _buildSystem: BuildSystemProvider.Kind = Self.defaultBuildSystem
++
++    #if os(Haiku)
++    // shortcut: Swift Build has no Haiku platform, so Haiku defaults to the native build system; drop this once it has one.
++    static let defaultBuildSystem: BuildSystemProvider.Kind = .native
++    #else
++    static let defaultBuildSystem: BuildSystemProvider.Kind = .swiftbuild
++    #endif
+ 
+     /// The Debug Information Format to use.
+     @Option(name: .customLong("debug-info-format", withSingleDash: true), help: "The Debug Information Format to use.")
+diff --git a/Sources/CoreCommands/SwiftCommandState.swift b/Sources/CoreCommands/SwiftCommandState.swift
+index 409c9f34..38a62964 100644
+--- a/Sources/CoreCommands/SwiftCommandState.swift
++++ b/Sources/CoreCommands/SwiftCommandState.swift
+@@ -153,7 +153,7 @@ extension SwiftCommand {
+ 
+         swiftCommandState.releaseLockIfNeeded()
+ 
+-        if globalOptions.build._buildSystem != .swiftbuild {
++        if globalOptions.build._buildSystem != .swiftbuild && globalOptions.build._buildSystem != BuildOptions.defaultBuildSystem {
+             swiftCommandState.observabilityScope.emit(
+                 .deprecatedBuildSystem(buildSystem: globalOptions.build._buildSystem)
+             )
+@@ -253,7 +253,7 @@ extension AsyncSwiftCommand {
+ 
+         swiftCommandState.releaseLockIfNeeded()
+ 
+-        if globalOptions.build._buildSystem != .swiftbuild {
++        if globalOptions.build._buildSystem != .swiftbuild && globalOptions.build._buildSystem != BuildOptions.defaultBuildSystem {
+             swiftCommandState.observabilityScope.emit(
+                 .deprecatedBuildSystem(buildSystem: globalOptions.build._buildSystem)
+             )
+diff --git a/Sources/PackageModel/Toolchain.swift b/Sources/PackageModel/Toolchain.swift
+index 93d19bf5..546f6492 100644
+--- a/Sources/PackageModel/Toolchain.swift
++++ b/Sources/PackageModel/Toolchain.swift
+@@ -114,7 +114,7 @@ extension Toolchain {
+             let compilerPath = try resolveSymlinks(swiftCompilerPath)
+             let os = ProcessInfo.hostOperatingSystem
+             switch os {
+-            case .windows, .macOS, .linux, .android:
++            case .windows, .macOS, .linux, .android, .haiku:
+                 return compilerPath
+                     .parentDirectory // bin
+                     .parentDirectory // usr
+diff --git a/Sources/SPMBuildCore/BuildParameters/BuildParameters.swift b/Sources/SPMBuildCore/BuildParameters/BuildParameters.swift
+index d714e975..901ab386 100644
+--- a/Sources/SPMBuildCore/BuildParameters/BuildParameters.swift
++++ b/Sources/SPMBuildCore/BuildParameters/BuildParameters.swift
+@@ -127,6 +127,9 @@ public struct BuildParameters: Encodable {
+             return .openbsd
+         } else if self.triple.isFreeBSD() {
+             return .freebsd
++        } else if self.triple.os == .haiku {
++            // PackageDescription has no Platform.haiku; manifests match it with .custom("haiku").
++            return .custom(name: "haiku", oldestSupportedVersion: .unknown)
+         } else if self.triple.isNoneOS() {
+             return .custom(name: self.triple.osNameUnversioned, oldestSupportedVersion: .unknown)
+         } else if self.triple.isLinux() {
+diff --git a/Sources/swift-package-manager/CMakeLists.txt b/Sources/swift-package-manager/CMakeLists.txt
+new file mode 100644
+index 00000000..70b336f5
+--- /dev/null
++++ b/Sources/swift-package-manager/CMakeLists.txt
+@@ -0,0 +1,24 @@
++# This source file is part of the Swift open source project
++#
++# Copyright (c) 2025 Apple Inc. and the Swift project authors
++# Licensed under Apache License v2.0 with Runtime Library Exception
++#
++# See http://swift.org/LICENSE.txt for license information
++# See http://swift.org/CONTRIBUTORS.txt for Swift project authors
++
++# The multi-call binary of Package.swift: it runs as swift-package, swift-build, swift-test,
++# swift-run, swift-sdk, ... depending on the name it is started as.
++add_executable(swift-package-manager
++  SwiftPM.swift)
++target_link_libraries(swift-package-manager PRIVATE
++  Basics
++  Commands
++  PackageCollectionsCommand
++  PackageRegistryCommand
++  SwiftSDKCommand)
++
++target_compile_options(swift-package-manager PRIVATE
++  -parse-as-library)
++
++install(TARGETS swift-package-manager
++  RUNTIME DESTINATION bin)
+diff --git a/cmake/modules/CMakeLists.txt b/cmake/modules/CMakeLists.txt
+index c5c751bc..4525cd67 100644
+--- a/cmake/modules/CMakeLists.txt
++++ b/cmake/modules/CMakeLists.txt
+@@ -1,2 +1,6 @@
+ get_property(SwiftPM_EXPORTS GLOBAL PROPERTY SwiftPM_EXPORTS)
+-export(TARGETS ${SwiftPM_EXPORTS} FILE SwiftPMConfig.cmake)
++# A static build's export would need every private dependency (SPMSQLite3, SPMLLBuild, ...) exported
++# too, which CMake refuses; only shared builds (libSwiftPM for sourcekit-lsp) need the export.
++if(BUILD_SHARED_LIBS)
++  export(TARGETS ${SwiftPM_EXPORTS} FILE SwiftPMConfig.cmake)
++endif()

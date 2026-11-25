@@ -1,0 +1,136 @@
+diff --git a/Sources/System/Errno.swift b/Sources/System/Errno.swift
+index e88b96d..2ee40fe 100644
+--- a/Sources/System/Errno.swift
++++ b/Sources/System/Errno.swift
+@@ -226,7 +226,7 @@ public struct Errno: RawRepresentable, Error, Hashable, Codable {
+   @available(*, unavailable, renamed: "badAddress")
+   public static var EFAULT: Errno { badAddress }
+ 
+-#if !os(Windows) && !os(WASI)
++#if !os(Windows) && !os(WASI) && !os(Haiku)
+   /// Not a block device.
+   ///
+   /// You attempted a block device operation on a nonblock device or file.
+@@ -928,7 +928,7 @@ public struct Errno: RawRepresentable, Error, Hashable, Codable {
+   public static var EPROCLIM: Errno { tooManyProcesses }
+ #endif
+ 
+-#if !os(WASI)
++#if !os(WASI) && !os(Haiku)
+   /// Too many users.
+   ///
+   /// The quota system ran out of table entries.
+@@ -1403,7 +1403,7 @@ extension Errno {
+   @available(*, unavailable, renamed: "wouldBlock")
+   public static var EWOULDBLOCK: Errno { wouldBlock }
+ 
+-#if !os(WASI)
++#if !os(WASI) && !os(Haiku)
+   /// Too many references: can't splice.
+   ///
+   /// The corresponding C error is `ETOOMANYREFS`.
+diff --git a/Sources/System/FilePath/FilePathTemp.swift b/Sources/System/FilePath/FilePathTemp.swift
+index c0edf95..42d7a97 100644
+--- a/Sources/System/FilePath/FilePathTemp.swift
++++ b/Sources/System/FilePath/FilePathTemp.swift
+@@ -7,6 +7,8 @@
+  See https://swift.org/LICENSE.txt for license information
+ */
+ 
++// Haiku: needs FilePathTempPosix.swift, which is left out there.
++#if !os(Haiku)
+ // MARK: - API
+ 
+ /// Create a temporary path for the duration of the closure.
+@@ -95,3 +97,4 @@ fileprivate func createUniqueTemporaryDirectory(
+     }
+   }
+ }
++#endif
+diff --git a/Sources/System/FilePath/FilePathTempPosix.swift b/Sources/System/FilePath/FilePathTempPosix.swift
+index e8713c2..f31557a 100644
+--- a/Sources/System/FilePath/FilePathTempPosix.swift
++++ b/Sources/System/FilePath/FilePathTempPosix.swift
+@@ -7,7 +7,8 @@
+  See https://swift.org/LICENSE.txt for license information
+  */
+ 
+-#if !os(Windows)
++// Haiku: no dirent.d_type, and Swift does not import the flexible d_name; CMake does not build this.
++#if !os(Windows) && !os(Haiku)
+ 
+ /// Get the path to the system temporary directory.
+ internal func _getTemporaryDirectory() throws -> FilePath {
+diff --git a/Sources/System/Internals/Constants.swift b/Sources/System/Internals/Constants.swift
+index d8cbdcb..66a1c92 100644
+--- a/Sources/System/Internals/Constants.swift
++++ b/Sources/System/Internals/Constants.swift
+@@ -78,7 +78,7 @@ internal var _EACCES: CInt { EACCES }
+ @_alwaysEmitIntoClient
+ internal var _EFAULT: CInt { EFAULT }
+ 
+-#if !os(Windows) && !os(WASI)
++#if !os(Windows) && !os(WASI) && !os(Haiku)
+ @_alwaysEmitIntoClient
+ internal var _ENOTBLK: CInt { ENOTBLK }
+ #endif
+@@ -252,6 +252,7 @@ internal var _ESHUTDOWN: CInt {
+ #endif
+ }
+ 
++#if !os(Haiku)
+ @_alwaysEmitIntoClient
+ internal var _ETOOMANYREFS: CInt {
+ #if os(Windows)
+@@ -261,6 +262,7 @@ internal var _ETOOMANYREFS: CInt {
+ #endif
+ }
+ #endif
++#endif
+ 
+ @_alwaysEmitIntoClient
+ internal var _ETIMEDOUT: CInt { ETIMEDOUT }
+@@ -296,7 +298,7 @@ internal var _ENOTEMPTY: CInt { ENOTEMPTY }
+ internal var _EPROCLIM: CInt { EPROCLIM }
+ #endif
+ 
+-#if !os(WASI)
++#if !os(WASI) && !os(Haiku)
+ @_alwaysEmitIntoClient
+ internal var _EUSERS: CInt {
+ #if os(Windows)
+@@ -325,7 +327,7 @@ internal var _ESTALE: CInt {
+ #endif
+ }
+ 
+-#if !os(WASI)
++#if !os(WASI) && !os(Haiku)
+ @_alwaysEmitIntoClient
+ internal var _EREMOTE: CInt {
+ #if os(Windows)
+@@ -548,7 +550,7 @@ internal var _O_EXLOCK: CInt { O_EXLOCK }
+ #endif
+ 
+ #if !os(Windows)
+-#if !os(WASI)
++#if !os(WASI) && !os(Haiku)
+ // TODO: API?
+ @_alwaysEmitIntoClient
+ internal var _O_ASYNC: CInt { O_ASYNC }
+diff --git a/Sources/System/Internals/Syscalls.swift b/Sources/System/Internals/Syscalls.swift
+index 1627273..619c5cf 100644
+--- a/Sources/System/Internals/Syscalls.swift
++++ b/Sources/System/Internals/Syscalls.swift
+@@ -189,9 +189,11 @@ internal func system_confstr(
+ 
+ #if !os(Windows)
+ internal let SYSTEM_AT_REMOVE_DIR = AT_REMOVEDIR
++#if !os(Haiku)
+ internal let SYSTEM_DT_DIR = DT_DIR
++#endif
+ internal typealias system_dirent = dirent
+-#if os(Linux) || os(Android) || os(FreeBSD) || os(OpenBSD)
++#if os(Linux) || os(Android) || os(FreeBSD) || os(OpenBSD) || os(Haiku)
+ internal typealias system_DIRPtr = OpaquePointer
+ #else
+ internal typealias system_DIRPtr = UnsafeMutablePointer<DIR>
