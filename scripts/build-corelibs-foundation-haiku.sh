@@ -21,8 +21,9 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 sysroot=$root/sysroot/haiku-arm64
-build=$root/build/corelibs-foundation-haiku-arm64
-prefix=$root/build/haiku-arm64-sdk/usr
+. "$root/scripts/haiku-arm64-flags.sh"
+build=$root/build/corelibs-foundation-haiku-arm64$haiku_variant
+prefix=$root/build/haiku-arm64$haiku_variant-sdk/usr
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
 
@@ -34,12 +35,14 @@ if ! mount | grep -q " on $sysroot "; then
 	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
 fi
 
-. "$root/scripts/haiku-arm64-flags.sh"
 # CF includes <stdatomic.h>, so it needs the stdatomic.h wrapper of build-libdispatch-haiku.sh
 # (see the shortcut there).
-fix=$root/build/libdispatch-haiku-arm64/include-fix
+fix=$root/build/libdispatch-haiku-arm64$haiku_variant/include-fix
 [ -f "$fix/stdatomic.h" ] || { echo "no $fix/stdatomic.h: run build-libdispatch-haiku.sh first" >&2; exit 1; }
 cflags="$haiku_tls -isystem $fix"
+# HAIKU_NATIVE_TLS: the native-TLS variant leaves out swift-foundation-icu.patch's pthread_once
+# stand-in for std::call_once, which links there.
+[ -z "$haiku_variant" ] || cflags="$cflags -DHAIKU_NATIVE_TLS"
 
 # Linker flags go in through the custom HAIKU linker type, as in build-libdispatch-haiku.sh.
 # plutil (FOUNDATION_BUILD_TOOLS) is a host tool nobody runs on RenkuOS yet, so it is not built.

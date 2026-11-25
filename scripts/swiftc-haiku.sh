@@ -13,8 +13,8 @@
 # Swift flags.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-sdk=$root/build/haiku-arm64-sdk/usr
 . "$root/scripts/haiku-arm64-flags.sh"
+sdk=$root/build/haiku-arm64$haiku_variant-sdk/usr
 # shortcut: Xcode's swift-frontend imports _Concurrency implicitly only for Darwin, Windows and
 # Linux (shouldImportConcurrencyByDefault in lib/Frontend/Frontend.cpp), so it is imported by
 # -import-module (the last line below). Drop once the host compiler is one built from swift/

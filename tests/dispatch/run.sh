@@ -5,6 +5,7 @@
 # haiku_stress is heavy: run it only when the VM is otherwise idle.
 # Needs: libdispatch installed in the SDK by scripts/build-libdispatch-haiku.sh, and the VM up
 # (RenkuOS-on-Parallels/build-vm/vm-up.sh). Leaves nothing on the VM.
+# HAIKU_TLS=native runs against the native-TLS SDK instead (scripts/haiku-arm64-flags.sh).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -12,8 +13,9 @@ ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 bin=$root/build/host-llvm/bin
 sysroot=$root/sysroot/haiku-arm64
 up=$root/swift-corelibs-libdispatch/tests
-dispatch=$root/build/libdispatch-haiku-arm64
-sdk=$root/build/haiku-arm64-sdk/usr/lib/swift
+. "$root/scripts/haiku-arm64-flags.sh"
+dispatch=$root/build/libdispatch-haiku-arm64$haiku_variant
+sdk=$root/build/haiku-arm64$haiku_variant-sdk/usr/lib/swift
 out=$dispatch/tests
 remote=/boot/home/dispatch-tests
 # dispatch_concur is left out: after its global and concurrent cases it calls
@@ -24,7 +26,6 @@ upstream="dispatch_apply dispatch_after dispatch_timer dispatch_group dispatch_s
 	dispatch_queue_finalizer dispatch_api"
 tests=${*:-"$upstream haiku_basics haiku_stress"}
 
-. "$root/scripts/haiku-arm64-flags.sh"
 # -lbsd: the upstream helpers use kqueue() and fts(3), which Haiku keeps in libbsd.
 # include-fix: the stdatomic.h workaround from build-libdispatch-haiku.sh.
 # tests-inc/dispatch -> private/ gives the tests that need them <dispatch/private.h> and friends.

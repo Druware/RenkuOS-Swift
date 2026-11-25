@@ -16,9 +16,11 @@
 # Usage: run.sh [test...] (default: all of them).
 # Needs: scripts/build-corelibs-foundation-haiku.sh done, and the VM up
 # (RenkuOS-on-Parallels/build-vm/vm-up.sh). Leaves nothing on the VM.
+# HAIKU_TLS=native runs against the native-TLS SDK instead (scripts/haiku-arm64-flags.sh).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+. "$root/scripts/haiku-arm64-flags.sh"
 ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 readelf=$root/build/host-llvm/bin/llvm-readelf
 syslib=$root/sysroot/haiku-arm64/boot/system/lib
@@ -34,16 +36,18 @@ for t in $tests; do
 done
 echo "== TLS relocations"
 tls=0
-for f in "$out"/* "$root"/build/haiku-arm64-sdk/usr/lib/swift/haiku/*.so; do
+for f in "$out"/* "$root"/build/haiku-arm64$haiku_variant-sdk/usr/lib/swift/haiku/*.so; do
 	[ -f "$f" ] || continue
 	if "$readelf" -r "$f" | grep R_AARCH64_TLS; then
 		echo "-- ${f#"$out"/}: has the TLS relocations above"
 		tls=1
 	fi
 done
-[ "$tls" -eq 0 ] || { echo "TLS relocations found, runtime_loader would reject them" >&2; exit 1; }
-echo "none"
-cp "$root"/build/haiku-arm64-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
+# The native-TLS variant expects them: its runtime_loader applies TLSDESC.
+[ "$tls" -eq 0 ] || [ -n "$haiku_variant" ] ||
+	{ echo "TLS relocations found, runtime_loader would reject them" >&2; exit 1; }
+[ "$tls" -eq 1 ] || echo "none"
+cp "$root"/build/haiku-arm64$haiku_variant-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
 for l in libxml2.so.16 libiconv.so.2 libcurl.so.4 libnghttp2.so.14 libssh2.so.1 libssl.so.3 \
 	libcrypto.so.3 libpsl.so.5 libidn.so.12 libintl.so.8 libunistring.so.5; do
 	cp -L "$syslib/$l" "$out/lib/"

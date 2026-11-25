@@ -16,9 +16,10 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 sysroot=$root/sysroot/haiku-arm64
-build=$root/build/stdlib-haiku-arm64
-prefix=$root/build/haiku-arm64-sdk/usr
-dispatch=$root/build/libdispatch-haiku-arm64/build
+. "$root/scripts/haiku-arm64-flags.sh"
+build=$root/build/stdlib-haiku-arm64$haiku_variant
+prefix=$root/build/haiku-arm64$haiku_variant-sdk/usr
+dispatch=$root/build/libdispatch-haiku-arm64$haiku_variant/build
 xcode_bin=$(dirname "$(xcrun -f swiftc)")
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
@@ -32,8 +33,6 @@ free_gib=$(df -g "$root" | awk 'NR == 2 { print $4 }')
 if ! mount | grep -q " on $sysroot "; then
 	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
 fi
-
-. "$root/scripts/haiku-arm64-flags.sh"
 
 # shortcut: Xcode's swift-frontend only injects glibc.modulemap (module SwiftGlibc, which Glibc
 # re-exports) into the libc include directory for Linux, FreeBSD and OpenBSD, not for Haiku.
@@ -113,6 +112,8 @@ ln -sf "$xcode_bin/swift-frontend" "$prefix/bin/swift-autolink-extract"
 ln -sf "$llvm_bin/llvm-ar" "$prefix/bin/ar"
 # shortcut: with -sdk, swiftc links <sdk>/usr/lib/swift/haiku/aarch64/swiftrt.o, not the one in
 # -resource-dir. Link it into the sysroot until there is a real Swift SDK bundle layout.
+# The link is shared by both TLS variants (swiftrt.o has no TLS), so the native one keeps it.
 mkdir -p "$sysroot/usr/lib/swift/haiku/aarch64"
-ln -sf "$prefix/lib/swift/haiku/aarch64/swiftrt.o" "$sysroot/usr/lib/swift/haiku/aarch64/swiftrt.o"
+[ -n "$haiku_variant" ] && [ -e "$sysroot/usr/lib/swift/haiku/aarch64/swiftrt.o" ] ||
+	ln -sf "$prefix/lib/swift/haiku/aarch64/swiftrt.o" "$sysroot/usr/lib/swift/haiku/aarch64/swiftrt.o"
 du -sh "$build" "$prefix"

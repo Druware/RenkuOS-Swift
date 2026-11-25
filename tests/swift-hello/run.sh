@@ -11,9 +11,11 @@
 # Needs: scripts/build-stdlib-haiku.sh and scripts/build-libdispatch-haiku.sh done, and the VM
 # up (RenkuOS-on-Parallels/build-vm/vm-up.sh).
 # Leaves nothing on the VM.
+# HAIKU_TLS=native runs against the native-TLS SDK instead (scripts/haiku-arm64-flags.sh).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+. "$root/scripts/haiku-arm64-flags.sh"
 ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 readelf=$root/build/host-llvm/bin/llvm-readelf
 out=$root/build/swift-hello
@@ -26,7 +28,7 @@ echo "== build"
 "$root/scripts/swiftc-haiku.sh" "$here/smoke.swift" -o "$out/smoke"
 "$root/scripts/swiftc-haiku.sh" "$here/optional.swift" -o "$out/optional"
 "$root/scripts/swiftc-haiku.sh" -parse-as-library "$here/platform.swift" -o "$out/platform"
-cp "$root"/build/haiku-arm64-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
+cp "$root"/build/haiku-arm64$haiku_variant-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
 
 echo "== errno values in the Glibc overlay against <errno.h>"
 # Every constant in ErrnoConstants.swift and every Haiku POSIXErrorCode case becomes a C
@@ -53,7 +55,9 @@ for f in "$out/hello" "$out/smoke" "$out/optional" "$out/platform" "$out"/lib/*.
 		echo "-- ${f#"$out"/}: none"
 	fi
 done
-[ "$tls" -eq 0 ] || { echo "TLS relocations found, runtime_loader would reject them" >&2; exit 1; }
+# The native-TLS variant expects them: its runtime_loader applies TLSDESC.
+[ "$tls" -eq 0 ] || [ -n "$haiku_variant" ] ||
+	{ echo "TLS relocations found, runtime_loader would reject them" >&2; exit 1; }
 
 echo "== run on $(PRINT_IP=1 "$ssh")"
 "$ssh" "rm -rf $remote"

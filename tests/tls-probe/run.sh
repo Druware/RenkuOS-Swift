@@ -3,6 +3,7 @@
 # RenkuOS-build VM and print, per case, the build commands, TLS relocations, exit status and output.
 # Needs: sysroot/haiku-arm64 (scripts/extract-sysroot.sh), build/host-llvm (scripts/build-host-tools.sh)
 # and the VM up (RenkuOS-on-Parallels/build-vm/vm-up.sh). Leaves nothing on the VM.
+# HAIKU_TLS=native links with lld's default layout instead (scripts/haiku-arm64-flags.sh).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -14,9 +15,11 @@ cases="hello tls_exe tls_lib tls_lib_emutls"
 
 sysroot=$root/sysroot/haiku-arm64
 cflags="-O1 -Wall"
-# lld's default four PT_LOADs, 64 KiB apart, leave more unused space between segments than
-# runtime_loader's map_image() accepts (B_BAD_DATA); this gives GNU ld's layout of RX + RW.
-cflags="$cflags -Wl,--no-rosegment,-z,norelro"
+# The layout flags (haiku_ldflags): lld's default four PT_LOADs, 64 KiB apart, leave more unused
+# space between segments than an unfixed runtime_loader's map_image() accepts (B_BAD_DATA), so by
+# default this gives GNU ld's layout of RX + RW; HAIKU_TLS=native keeps lld's default layout.
+. "$root/scripts/haiku-arm64-flags.sh"
+cflags="$cflags $haiku_ldflags"
 
 cc() {
 	echo "+ xcrun clang -target aarch64-unknown-haiku --sysroot=$sysroot --ld-path=$bin/ld.lld $cflags $*"

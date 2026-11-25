@@ -22,8 +22,9 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 sysroot=$root/sysroot/haiku-arm64
 macros=$root/build/foundation-macros
-build=$root/build/foundation-haiku-arm64
-prefix=$root/build/haiku-arm64-sdk/usr
+. "$root/scripts/haiku-arm64-flags.sh"
+build=$root/build/foundation-haiku-arm64$haiku_variant
+prefix=$root/build/haiku-arm64$haiku_variant-sdk/usr
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
 
@@ -34,8 +35,6 @@ df -h "$root"
 if ! mount | grep -q " on $sysroot "; then
 	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
 fi
-
-. "$root/scripts/haiku-arm64-flags.sh"
 
 echo "== FoundationMacros for macOS"
 # FETCHCONTENT_SOURCE_DIR_SWIFTSYNTAX replaces the GIT_REPOSITORY of FoundationMacros'
@@ -51,6 +50,10 @@ mkdir -p "$prefix/lib/swift/host/plugins"
 cp "$macros/bin/FoundationMacros" "$prefix/lib/swift/host/plugins/"
 
 echo "== swift-foundation for Haiku"
+# HAIKU_NATIVE_TLS: the native-TLS variant leaves out swift-foundation-icu.patch's pthread_once
+# stand-in for std::call_once, which links there.
+cflags=$haiku_tls
+[ -z "$haiku_variant" ] || cflags="$cflags -DHAIKU_NATIVE_TLS"
 # Linker flags go in through the custom HAIKU linker type, as in build-libdispatch-haiku.sh.
 # SwiftFoundation_MACRO only has to be set so that Foundation does not build the plugin with the
 # Haiku compiler: Foundation's own sources expand none of its macros, and clients get the plugin
@@ -62,7 +65,7 @@ cmake -G Ninja -S "$root/swift-foundation" -B "$build" \
 	-DCMAKE_C_COMPILER="$(xcrun -f clang)" -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
 	-DCMAKE_C_COMPILER_TARGET=aarch64-unknown-haiku -DCMAKE_CXX_COMPILER_TARGET=aarch64-unknown-haiku \
 	-DCMAKE_AR="$llvm_bin/llvm-ar" -DCMAKE_RANLIB="$llvm_bin/llvm-ranlib" \
-	-DCMAKE_C_FLAGS="$haiku_tls" -DCMAKE_CXX_FLAGS="$haiku_tls" \
+	-DCMAKE_C_FLAGS="$cflags" -DCMAKE_CXX_FLAGS="$cflags" \
 	-DCMAKE_LINKER_TYPE=HAIKU \
 	-DCMAKE_C_USING_LINKER_HAIKU="--ld-path=$llvm_bin/ld.lld $haiku_ldflags" \
 	-DCMAKE_CXX_USING_LINKER_HAIKU="--ld-path=$llvm_bin/ld.lld $haiku_ldflags" \

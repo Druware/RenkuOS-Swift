@@ -16,8 +16,9 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 sysroot=$root/sysroot/haiku-arm64
-build=$root/build/libdispatch-haiku-arm64/build
-prefix=$root/build/haiku-arm64-sdk/usr
+. "$root/scripts/haiku-arm64-flags.sh"
+build=$root/build/libdispatch-haiku-arm64$haiku_variant/build
+prefix=$root/build/haiku-arm64$haiku_variant-sdk/usr
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
 
@@ -27,13 +28,11 @@ if ! mount | grep -q " on $sysroot "; then
 	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
 fi
 
-. "$root/scripts/haiku-arm64-flags.sh"
-
 # shortcut: clang's Haiku driver puts GCC's own builtin headers (develop/headers/gcc/include) on
 # the search path, and clang's stdatomic.h include_next's GCC's, whose macros reject the _Atomic
 # pointers libdispatch uses. This wrapper makes clang's stdatomic.h use its own definitions.
 # Drop once the driver (clang/lib/Driver/ToolChains/Haiku.cpp) stops adding gcc/include for clang.
-fix=$root/build/libdispatch-haiku-arm64/include-fix
+fix=$root/build/libdispatch-haiku-arm64$haiku_variant/include-fix
 mkdir -p "$fix"
 cat > "$fix/stdatomic.h" <<-'EOF'
 	#pragma push_macro("__STDC_HOSTED__")
