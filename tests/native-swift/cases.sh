@@ -189,7 +189,13 @@ cxx)
 	# C++ interop with no VFS overlay passed: the compiler injects the libstdc++ module map itself
 	# and autolinks swiftCxxStdlib (patches/swift.patch). The link line reads the autolink entries
 	# from an .autolink file, which -save-temps keeps in $TMPDIR, so that it can be checked.
-	compile -save-temps -cxx-interoperability-mode=default -I cxx cxx.swift -o cxx-interop
+	# cxx/Joined.h includes <swift/bridging>. swiftc does not search the toolchain's include/, so
+	# the swift_lang_bin package links include/swift into /boot/system/develop/headers, and the
+	# copied build tree is passed with -I.
+	inc=
+	[ -n "${SWIFTC:-}" ] || inc=-I$tc/include
+	compile -save-temps -cxx-interoperability-mode=default ${inc:+-Xcc "$inc"} -I cxx cxx.swift \
+		-o cxx-interop
 	if grep -F -- -ivfsoverlay compile.out; then echo "a VFS overlay was passed"; exit 1; fi
 	autolink=$(grep -o '@[^ ]*\.autolink' compile.out | head -1)
 	autolink=${autolink#@}

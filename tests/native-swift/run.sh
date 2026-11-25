@@ -1,7 +1,8 @@
 #!/bin/sh
 # Prove the cross-built Swift compiler (scripts/build-swift-compiler-haiku.sh) and driver
 # (scripts/build-swift-driver-haiku.sh) work natively on
-# RenkuOS: copy the toolchain's bin/, lib/swift and lib/clang with the sources here to a scratch
+# RenkuOS: copy the toolchain's bin/, lib/swift, lib/clang and include/swift (<swift/bridging>)
+# with the sources here to a scratch
 # directory on the RenkuOS-build VM, then, on the VM with that swiftc (cases.sh), compile, link and
 # run:
 #   version  swift-frontend and swiftc (swift-driver) --version, and their NEEDED/RUNPATH;
@@ -23,8 +24,8 @@
 #   incr     a -j4 -incremental build of a three-file module, then a rebuild after touching one
 #            file, which must recompile only that file;
 #   cxx      C++ interop: import CxxStdlib, std::string and std::vector both ways, and a function of
-#            a C++ header (cxx/Joined.h) through its module map, with no VFS overlay passed; the
-#            link must autolink swiftCxxStdlib.
+#            a C++ header (cxx/Joined.h) through its module map, renamed with SWIFT_NAME from
+#            <swift/bridging>, with no VFS overlay passed; the link must autolink swiftCxxStdlib.
 # Every compile is single-job (the VM is shared) except f-j4's and incr's, and timed. A compile
 # fails if swiftc falls back to the legacy driver. Prints each case's commands, swiftc -v output
 # (jobs and link line) and exit status; exits 0 only if every case exits 0.
@@ -62,7 +63,8 @@ trap '"$ssh" "rm -rf $remote" || echo "could not remove $remote from the VM" >&2
 # tar keeps swiftc, clang++ and ld.lld as the symlinks they are installed as, and --no-xattrs
 # leaves out macOS metadata that Haiku's tar would warn about.
 if [ -z "$swiftc" ]; then
-	tar --no-xattrs -C "$prefix" -cf - bin lib/swift lib/clang | "$ssh" "tar -C $remote/toolchain -xf -"
+	tar --no-xattrs -C "$prefix" -cf - bin lib/swift lib/clang include/swift include/module.modulemap |
+		"$ssh" "tar -C $remote/toolchain -xf -"
 	"$ssh" "du -sh $remote/toolchain"
 fi
 tar --no-xattrs -C "$out" -cf - . | "$ssh" "tar -C $remote -xf -"

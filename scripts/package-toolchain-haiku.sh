@@ -7,20 +7,26 @@
 # and C/C++ on RenkuOS needs:
 #   bin/          the Swift tools ($swift_bin) and clang, clang++, clang-cpp, ld.lld and the LLVM
 #                 binutils ($llvm_bin_keep), symlinks kept as symlinks;
-#   lib/swift/    the SDK (lib/swift/haiku: stdlib, Dispatch, Foundation, swiftrt.o), the C module
-#                 maps and shims, the host plugins and swift-syntax libraries (lib/swift/host);
+#   lib/swift/    the SDK (lib/swift/haiku: stdlib, Dispatch, Foundation, swiftrt.o, the Cxx and
+#                 CxxStdlib overlays with their static libswiftCxx.a and libswiftCxxStdlib.a), the
+#                 C module maps and shims, apinotes/ and swiftToCxx/ for C++ interop, the host
+#                 plugins and swift-syntax libraries (lib/swift/host);
 #   lib/clang/21  clang's resource dir (lib/swift/clang points at it);
 #   lib/haiku-emutls-once.o  for user C++ that uses std::call_once (see haiku-emutls-once.cpp);
+#   include/swift <swift/bridging> (C++ annotations for Swift) and its module maps, with
+#                 include/module.modulemap; swiftc does not search include/ itself (the recipe
+#                 links include/swift into the system headers);
 #   share/        features.json, compatibility symbols, the diagnostics' educational notes.
-# Left out, needed only to rebuild the compiler or to build tools against LLVM: the static .a
-# libraries, lib/cmake, include/, local/include, the shared libLTO, libclang, libclang-cpp,
-# libRemarks, libIndexStore, libCASPluginTest and libswiftDemangle (nothing packaged NEEDs them),
-# llvm-config and llvm-tblgen, the non-Haiku linker and driver names (lld-link, ld64.lld, wasm-ld,
-# clang-cl, clang-cache), and the SDK's macOS FoundationMacros plugin (host/plugins/FoundationMacros,
-# for cross builds on the Mac).
+# Left out, needed only to rebuild the compiler or to build tools against LLVM: LLVM's and Clang's
+# static .a libraries, lib/cmake, the rest of include/ (LLVM and Clang headers), local/include,
+# the shared libLTO, libclang, libclang-cpp, libRemarks, libIndexStore, libCASPluginTest and
+# libswiftDemangle (nothing packaged NEEDs them), llvm-config and llvm-tblgen, the non-Haiku linker
+# and driver names (lld-link, ld64.lld, wasm-ld, clang-cl, clang-cache), and the SDK's macOS
+# FoundationMacros plugin (host/plugins/FoundationMacros, for cross builds on the Mac).
 # Every ELF file is stripped with llvm-strip --strip-debug: the symbol tables stay (dynamic symbols,
 # backtraces), only DWARF goes. The build's assertions are not touched.
-# Checks, which fail the script: every listed tool is installed, nothing in the package is Mach-O,
+# Checks, which fail the script: every listed tool is installed, the only static libraries are
+# libswiftCxx.a and libswiftCxxStdlib.a, nothing in the package is Mach-O,
 # and every NEEDED library that the package does not contain is in $system_libs, which the
 # recipe's REQUIRES covers (change both together).
 # Prints the uncompressed and compressed sizes and the SHA-256 (the recipe's CHECKSUM_SHA256).
@@ -52,13 +58,17 @@ df -h "$root"
 	{ echo "no $prefix/bin/swift-driver: run scripts/build-toolchain-all.sh first" >&2; exit 1; }
 
 rm -rf "$stage" "$tarball"
-mkdir -p "$stage/bin" "$stage/lib"
+mkdir -p "$stage/bin" "$stage/lib" "$stage/include"
 # cp -RP copies the symlinks (swiftc -> swift-driver, clang++ -> clang, ...) as symlinks, and
 # fails on a missing name.
 (cd "$prefix/bin" && cp -RP $swift_bin $llvm_bin_keep "$stage/bin/")
 (cd "$prefix/lib" && cp -RP swift clang haiku-emutls-once.o "$stage/lib/")
+(cd "$prefix/include" && cp -RP swift module.modulemap "$stage/include/")
 cp -RP "$prefix/share" "$stage/"
 rm -rf "$stage/lib/swift/host/plugins/FoundationMacros"
+archives=$(cd "$stage" && find . -name '*.a' | sort | tr '\n' ' ')
+[ "$archives" = "./lib/swift/haiku/libswiftCxx.a ./lib/swift/haiku/libswiftCxxStdlib.a " ] ||
+	{ echo "static libraries in the package: $archives" >&2; exit 1; }
 
 # Strip the ELF files and collect their NEEDED entries; refuse Mach-O.
 needed=$stage.needed
