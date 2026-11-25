@@ -1,0 +1,68 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 08a42684..e6292793 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -202,6 +202,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL Linux)
+   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-include$<SEMICOLON>${LLBUILD_SRC_DIR}/include/libstdc++14-workaround.h>)
+ endif()
+ 
++# Haiku declares strsep and wait4 (from libbsd) only with _DEFAULT_SOURCE.
++if(CMAKE_SYSTEM_NAME STREQUAL Haiku)
++  add_compile_definitions($<$<COMPILE_LANGUAGE:CXX>:_DEFAULT_SOURCE>)
++endif()
++
+ # Check for -Wunreachable-code-aggressive instead of -Wunreachable-code, as that indicates
+ # that we have the newer -Wunreachable-code implementation.
+ check_cxx_compiler_flag("-Werror -Wunreachable-code-aggressive" CXX_SUPPORTS_UNREACHABLE_CODE_FLAG)
+diff --git a/include/llvm/Config/config.h b/include/llvm/Config/config.h
+index b5d21093..55ea6f82 100644
+--- a/include/llvm/Config/config.h
++++ b/include/llvm/Config/config.h
+@@ -80,14 +80,16 @@
+ /* #undef HAVE_FFI_H */
+ 
+ /* Define to 1 if you have the `futimens' function. */
+-#if defined(__ANDROID__)
++#if defined(__ANDROID__) || defined(__HAIKU__)
+ #define HAVE_FUTIMENS 1
+ #else
+ /* #undef HAVE_FUTIMENS */
+ #endif
+ 
+ /* Define to 1 if you have the `futimes' function. */
++#if !defined(__HAIKU__)
+ #define HAVE_FUTIMES 1
++#endif
+ 
+ /* Define to 1 if you have the `getpagesize' function. */
+ #define HAVE_GETPAGESIZE 1
+diff --git a/lib/Basic/CMakeLists.txt b/lib/Basic/CMakeLists.txt
+index 0d271753..7f78013d 100644
+--- a/lib/Basic/CMakeLists.txt
++++ b/lib/Basic/CMakeLists.txt
+@@ -19,6 +19,9 @@ target_link_libraries(llbuildBasic PRIVATE
+ if(CMAKE_SYSTEM_NAME STREQUAL Windows)
+   target_link_libraries(llbuildBasic PUBLIC
+     ShLwApi.lib)
++elseif(CMAKE_SYSTEM_NAME STREQUAL Haiku)
++  target_link_libraries(llbuildBasic PUBLIC
++    bsd)
+ endif()
+ 
+ set_property(GLOBAL APPEND PROPERTY LLBuild_EXPORTS llbuildBasic)
+diff --git a/products/libllbuild/CMakeLists.txt b/products/libllbuild/CMakeLists.txt
+index a821478b..1f39fa48 100644
+--- a/products/libllbuild/CMakeLists.txt
++++ b/products/libllbuild/CMakeLists.txt
+@@ -21,7 +21,10 @@ target_link_libraries(llbuild PRIVATE
+   llvmSupport
+   SQLite::SQLite3)
+ 
+-if(NOT CMAKE_SYSTEM_NAME STREQUAL Windows)
++if(CMAKE_SYSTEM_NAME STREQUAL Haiku)
++  target_link_libraries(llbuild PRIVATE
++    ncurses)
++elseif(NOT CMAKE_SYSTEM_NAME STREQUAL Windows)
+   target_link_libraries(llbuild PRIVATE
+     curses)
+ endif()

@@ -1,26 +1,38 @@
 #!/bin/sh
 # Runs on the RenkuOS VM, in the scratch directory tests/native-swift/run.sh copies here: one case
-# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro|predicate>), with the cross-built toolchain in
-# ./toolchain and only the VM's own headers and libraries besides it. swiftc is the legacy C++
-# driver (there is no swift-driver yet, so it warns about that), with -v so its jobs and the link
-# line are printed.
+# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro|predicate|modules|incr>), with the
+# cross-built toolchain in ./toolchain and only the VM's own headers and libraries besides it.
+# swiftc is swift-driver (scripts/build-swift-driver-haiku.sh), with -v so its jobs and the link
+# line are printed; a compile fails if swiftc fell back to the legacy C++ driver, which warns.
 # Prints every command before it runs, and each compile's wall time; exits non-zero on the first
 # failure. Every program is run under timeout -s KILL, since a crashed team waits in debug_server.
 set -eu
 tc=$PWD/toolchain
 swiftc=$tc/bin/swiftc
 readelf=$tc/bin/llvm-readelf
+# swift-driver's temporary directories go here, removed with this directory: the ones of jobs it
+# execs in place (--version, -help) are never removed by the driver.
+export TMPDIR=$PWD/tmp
+mkdir -p "$TMPDIR"
 
 x() {
 	echo "+ $*"
 	"$@"
 }
 
-# compile <swiftc args...>: runs swiftc -v and prints the wall time in ms.
+# compile <swiftc args...>: runs swiftc -v, prints its output (also kept in compile.out) and the
+# wall time in ms; fails if swiftc fails or warns that it is the legacy driver.
 compile() {
 	start=$(date +%s%3N)
-	x "$swiftc" -v "$@"
+	cstatus=0
+	x "$swiftc" -v "$@" > compile.out 2>&1 || cstatus=$?
+	cat compile.out
 	echo "compile time: $(( $(date +%s%3N) - start )) ms"
+	if grep -F 'legacy driver' compile.out; then
+		echo "swiftc ran the legacy driver"
+		return 1
+	fi
+	return "$cstatus"
 }
 
 # run <program> [args...]: runs it, prints stdout and stderr; fails unless it exits 0 and, for
@@ -38,6 +50,15 @@ case $1 in
 version)
 	x "$tc/bin/swift-frontend" --version
 	"$readelf" -d "$tc/bin/swift-frontend" | grep -E 'NEEDED|RUNPATH'
+	ls -l "$swiftc"
+	x "$swiftc" --version > compile.out 2>&1
+	cat compile.out
+	if grep -F 'legacy driver' compile.out; then exit 1; fi
+	"$readelf" -d "$tc/bin/swift-driver" | grep -E 'NEEDED|RUNPATH'
+	# swiftc -help runs swift-help; the legacy C++ driver stays reachable under its own name.
+	x "$swiftc" -help > help.out
+	head -3 help.out
+	x "$tc/bin/swiftc-legacy-driver" --version
 	;;
 a)
 	compile hello.swift -o hello
@@ -88,7 +109,7 @@ f)
 	grep -qx PASS run.out
 	;;
 f-j4)
-	# As f with -j4: the driver's Unix TaskQueue runs the per-file frontend jobs in parallel.
+	# As f with -j4: the driver runs the per-file frontend jobs in parallel.
 	# Built in j4/, so that the program finds this libGreeter.so in its %A/lib.
 	mkdir -p j4/lib
 	compile -j4 -emit-library -emit-module -module-name Greeter -parse-as-library \
@@ -119,6 +140,48 @@ predicate)
 	grep -F -e 'FoundationEssentials.Predicate<Package>({' -e 'FoundationEssentials.Expression<Package, Int>({' \
 		expand.out
 	run ./predicate
+	grep -qx PASS run.out
+	;;
+modules)
+	# Two modules in two swiftc invocations: Shapes, a library whose module goes to mods/ and whose
+	# .so goes to mods/lib, then a program that imports it through -I and links it through -L
+	# (and finds it at run time in its %A/lib).
+	mkdir -p mods/lib
+	compile -emit-library -emit-module -module-name Shapes -parse-as-library \
+		-emit-module-path mods/Shapes.swiftmodule shapes/Shapes.swift -o mods/lib/libShapes.so
+	ls -l mods/Shapes.swiftmodule mods/lib/libShapes.so
+	compile shapes/app.swift -I mods -L mods/lib -lShapes -o mods/app
+	"$readelf" -d mods/app | grep -E 'NEEDED|RUNPATH'
+	run ./mods/app
+	grep -qx PASS run.out
+	;;
+incr)
+	# -j4 -incremental on a three-file module: a full build, then, after touching b.swift, a rebuild
+	# that must run exactly one frontend job, for b.swift (-v prints each job it runs, and
+	# -driver-show-incremental why each file is or is not recompiled).
+	mkdir -p incr
+	cat > incr/ofm.json <<-EOF
+	{
+	  "": { "swift-dependencies": "incr/Incr.swiftdeps" },
+	  "incremental/main.swift": { "object": "incr/main.o", "swift-dependencies": "incr/main.swiftdeps" },
+	  "incremental/a.swift": { "object": "incr/a.o", "swift-dependencies": "incr/a.swiftdeps" },
+	  "incremental/b.swift": { "object": "incr/b.o", "swift-dependencies": "incr/b.swiftdeps" }
+	}
+	EOF
+	set -- -j4 -incremental -driver-show-incremental -output-file-map incr/ofm.json -module-name Incr \
+		incremental/main.swift incremental/a.swift incremental/b.swift -o incr/prog
+	compile "$@"
+	echo "frontend jobs: $(grep -c -- '-frontend -c' compile.out)"
+	[ "$(grep -c -- '-frontend -c' compile.out)" -eq 3 ]
+	run ./incr/prog
+	grep -qx PASS run.out
+	sleep 1
+	x touch incremental/b.swift
+	compile "$@"
+	echo "frontend jobs: $(grep -c -- '-frontend -c' compile.out)"
+	[ "$(grep -c -- '-frontend -c' compile.out)" -eq 1 ]
+	grep -- '-frontend -c' compile.out | grep -q -- '-primary-file incremental/b.swift'
+	run ./incr/prog
 	grep -qx PASS run.out
 	;;
 *)

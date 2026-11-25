@@ -1,0 +1,115 @@
+diff --git a/Sources/TSCBasic/FileSystem.swift b/Sources/TSCBasic/FileSystem.swift
+index e18f73c..e652c9c 100644
+--- a/Sources/TSCBasic/FileSystem.swift
++++ b/Sources/TSCBasic/FileSystem.swift
+@@ -1494,7 +1494,8 @@ extension FileSystem {
+     }
+ }
+ 
+-#if !os(Windows)
++// Haiku declares d_name as a flexible array member, which a copy of dirent (self) does not hold.
++#if !os(Windows) && !os(Haiku)
+ extension dirent {
+     /// Get the directory name.
+     ///
+diff --git a/Sources/TSCBasic/Process/Process.swift b/Sources/TSCBasic/Process/Process.swift
+index 2d0c8d7..667e691 100644
+--- a/Sources/TSCBasic/Process/Process.swift
++++ b/Sources/TSCBasic/Process/Process.swift
+@@ -628,7 +628,7 @@ public final class Process {
+         // Initialize the spawn attributes.
+       #if os(Android)
+         var attributes: posix_spawnattr_t! = nil
+-      #elseif canImport(Darwin) || os(OpenBSD) || os(FreeBSD)
++      #elseif canImport(Darwin) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var attributes: posix_spawnattr_t? = nil
+       #else
+         var attributes = posix_spawnattr_t()
+@@ -657,6 +657,12 @@ public final class Process {
+             if i == SIGKILL || i == SIGSTOP {
+                 continue
+             }
++          #if os(Haiku)
++            // Haiku's SIGKILLTHR cannot be caught either; posix_spawn fails with EINVAL if it is in the set.
++            if i == SIGKILLTHR {
++                continue
++            }
++          #endif
+             sigaddset(&mostSignals, i)
+         }
+         posix_spawnattr_setsigdefault(&attributes, &mostSignals)
+@@ -675,7 +681,7 @@ public final class Process {
+         // Setup the file actions.
+       #if os(Android)
+         var fileActions: posix_spawn_file_actions_t! = nil
+-      #elseif canImport(Darwin) || os(OpenBSD) || os(FreeBSD)
++      #elseif canImport(Darwin) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         var fileActions: posix_spawn_file_actions_t? = nil
+       #else
+         var fileActions = posix_spawn_file_actions_t()
+@@ -1320,7 +1326,7 @@ extension Process: Hashable {
+ // MARK: - Private helpers
+ 
+ #if !os(Windows)
+-#if canImport(Darwin) || canImport(Android) || os(FreeBSD) || os(OpenBSD)
++#if canImport(Darwin) || canImport(Android) || os(FreeBSD) || os(OpenBSD) || os(Haiku)
+ public typealias swiftpm_posix_spawn_file_actions_t = posix_spawn_file_actions_t?
+ #else
+ public typealias swiftpm_posix_spawn_file_actions_t = posix_spawn_file_actions_t
+diff --git a/Sources/TSCBasic/WritableByteStream.swift b/Sources/TSCBasic/WritableByteStream.swift
+index c47ae93..247cb2f 100644
+--- a/Sources/TSCBasic/WritableByteStream.swift
++++ b/Sources/TSCBasic/WritableByteStream.swift
+@@ -66,7 +66,7 @@ public extension WritableByteStream {
+ // Public alias to the old name to not introduce API compatibility.
+ public typealias OutputByteStream = WritableByteStream
+ 
+-#if os(Android) || os(OpenBSD)
++#if os(Android) || os(OpenBSD) || os(Haiku)
+ public typealias FILEPointer = OpaquePointer
+ #else
+ public typealias FILEPointer = UnsafeMutablePointer<FILE>
+diff --git a/Sources/TSCUtility/FSWatch.swift b/Sources/TSCUtility/FSWatch.swift
+index e410f71..f17fa46 100644
+--- a/Sources/TSCUtility/FSWatch.swift
++++ b/Sources/TSCUtility/FSWatch.swift
+@@ -50,7 +50,7 @@ public class FSWatch {
+         self.paths = paths
+         self.latency = latency
+ 
+-      #if os(OpenBSD) || os(FreeBSD)
++      #if os(OpenBSD) || os(FreeBSD) || os(Haiku)
+         self._watcher = NoOpWatcher(paths: paths, latency: latency, delegate: _WatcherDelegate(block: block))
+       #elseif os(Windows)
+         self._watcher = RDCWatcher(paths: paths, latency: latency, delegate: _WatcherDelegate(block: block))
+@@ -100,7 +100,7 @@ private protocol _FileWatcher {
+     func stop()
+ }
+ 
+-#if os(OpenBSD) || os(FreeBSD) || (!os(macOS) && canImport(Darwin))
++#if os(OpenBSD) || os(FreeBSD) || os(Haiku) || (!os(macOS) && canImport(Darwin))
+ extension FSWatch._WatcherDelegate: NoOpWatcherDelegate {}
+ extension NoOpWatcher: _FileWatcher{}
+ #elseif os(Windows)
+@@ -118,7 +118,7 @@ extension FSEventStream: _FileWatcher{}
+ 
+ // MARK:- inotify
+ 
+-#if os(FreeBSD) || os(OpenBSD) || (!os(macOS) && canImport(Darwin))
++#if os(FreeBSD) || os(OpenBSD) || os(Haiku) || (!os(macOS) && canImport(Darwin))
+ 
+ public protocol NoOpWatcherDelegate {
+     func pathsDidReceiveEvent(_ paths: [AbsolutePath])
+diff --git a/Sources/TSCUtility/InterruptHandler.swift b/Sources/TSCUtility/InterruptHandler.swift
+index 03c337e..ca0a969 100644
+--- a/Sources/TSCUtility/InterruptHandler.swift
++++ b/Sources/TSCUtility/InterruptHandler.swift
+@@ -76,7 +76,7 @@ public final class InterruptHandler {
+         var action = sigaction()
+       #if canImport(Darwin) || os(OpenBSD) || os(FreeBSD)
+         action.__sigaction_u.__sa_handler = self.signalHandler
+-      #elseif os(Android)
++      #elseif os(Android) || os(Haiku)
+         action.sa_handler = self.signalHandler
+       #else
+         action.__sigaction_handler = unsafeBitCast(

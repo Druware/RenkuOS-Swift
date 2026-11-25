@@ -1,9 +1,10 @@
 #!/bin/sh
-# Prove the cross-built Swift compiler (scripts/build-swift-compiler-haiku.sh) works natively on
+# Prove the cross-built Swift compiler (scripts/build-swift-compiler-haiku.sh) and driver
+# (scripts/build-swift-driver-haiku.sh) work natively on
 # RenkuOS: copy the toolchain's bin/, lib/swift and lib/clang with the sources here to a scratch
 # directory on the RenkuOS-build VM, then, on the VM with that swiftc (cases.sh), compile, link and
 # run:
-#   version  swift-frontend --version and its NEEDED/RUNPATH;
+#   version  swift-frontend and swiftc (swift-driver) --version, and their NEEDED/RUNPATH;
 #   a        hello world;
 #   b        tests/swift-hello/smoke.swift: generics, protocols, classes, enums, errors, strings,
 #            Regex (without its --trap case);
@@ -16,27 +17,34 @@
 #   f-j4     f with -j4: the driver runs the per-file frontend jobs in parallel;
 #   macro    the stdlib macro @DebugDescription (swift-syntax and the SwiftMacros plugin);
 #   predicate  Foundation's #Predicate and #Expression (the FoundationMacros plugin of
-#            scripts/build-foundation-macros-haiku.sh), with the plugin load and expansions shown.
-# Every compile is single-job (the VM is shared) except f-j4's, and timed. Prints each case's
-# commands, swiftc -v output (jobs and link line) and exit status; exits 0 only if every case
-# exits 0.
+#            scripts/build-foundation-macros-haiku.sh), with the plugin load and expansions shown;
+#   modules  two modules in two swiftc invocations: a library with -emit-module, and a program that
+#            finds it through -I and -L;
+#   incr     a -j4 -incremental build of a three-file module, then a rebuild after touching one
+#            file, which must recompile only that file.
+# Every compile is single-job (the VM is shared) except f-j4's and incr's, and timed. A compile
+# fails if swiftc falls back to the legacy driver. Prints each case's commands, swiftc -v output
+# (jobs and link line) and exit status; exits 0 only if every case exits 0.
 # Usage: run.sh [case...] (default: all of them).
-# Needs: scripts/build-swift-compiler-haiku.sh done, and the VM up (RenkuOS-on-Parallels/build-vm).
-# Leaves nothing on the VM.
+# Needs: scripts/build-swift-compiler-haiku.sh and build-swift-driver-haiku.sh done, and the VM up
+# (RenkuOS-on-Parallels/build-vm).
+# Leaves nothing on the VM. The scratch directory there is per run, since the VM is shared.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 prefix=$root/build/haiku-arm64-toolchain/usr
 out=$root/build/native-swift-tests
-remote=/boot/home/native-swift-tests
-cases=${*:-"version a b b-O c d d-O e f f-j4 macro predicate"}
+remote=/boot/home/native-swift-tests.$$
+cases=${*:-"version a b b-O c d d-O e f f-j4 macro predicate modules incr"}
 
 [ -x "$prefix/bin/swift-frontend" ] ||
 	{ echo "no $prefix/bin/swift-frontend: run scripts/build-swift-compiler-haiku.sh" >&2; exit 1; }
+[ -x "$prefix/bin/swift-driver" ] ||
+	{ echo "no $prefix/bin/swift-driver: run scripts/build-swift-driver-haiku.sh" >&2; exit 1; }
 rm -rf "$out"
 mkdir -p "$out"
-cp -R "$here"/*.swift "$here/greeter" "$here/cases.sh" "$out/"
+cp -R "$here"/*.swift "$here/greeter" "$here/shapes" "$here/incremental" "$here/cases.sh" "$out/"
 cp "$root/tests/swift-hello/smoke.swift" "$out/"
 
 echo "== copy to $(PRINT_IP=1 "$ssh"):$remote"

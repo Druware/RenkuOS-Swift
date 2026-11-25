@@ -1,0 +1,26 @@
+diff --git a/Sources/SwiftDriver/Driver/Driver.swift b/Sources/SwiftDriver/Driver/Driver.swift
+index 9b386e9..4d18a64 100644
+--- a/Sources/SwiftDriver/Driver/Driver.swift
++++ b/Sources/SwiftDriver/Driver/Driver.swift
+@@ -1747,7 +1747,7 @@ extension Driver {
+   ///
+   /// - Parameter content: response file's content to be tokenized.
+   private static func tokenizeResponseFile(_ content: String) -> [String] {
+-    #if !canImport(Darwin) && !os(Linux) && !os(Android) && !os(OpenBSD) && !os(Windows)
++    #if !canImport(Darwin) && !os(Linux) && !os(Android) && !os(OpenBSD) && !os(Haiku) && !os(Windows)
+       #warning("Response file tokenization unimplemented for platform; behavior may be incorrect")
+     #endif
+ #if os(Windows)
+diff --git a/Sources/SwiftDriver/Utilities/System.swift b/Sources/SwiftDriver/Utilities/System.swift
+index d039d88..86e93d4 100644
+--- a/Sources/SwiftDriver/Utilities/System.swift
++++ b/Sources/SwiftDriver/Utilities/System.swift
+@@ -61,7 +61,7 @@ func quoteArgument(_ argument: String) -> String {
+ #endif
+ }
+ 
+-#if canImport(Darwin) || os(Linux) || os(Android) || os(OpenBSD) || os(FreeBSD)
++#if canImport(Darwin) || os(Linux) || os(Android) || os(OpenBSD) || os(FreeBSD) || os(Haiku)
+ // Adapted from llvm::sys::commandLineFitsWithinSystemLimits.
+ func commandLineFitsWithinSystemLimits(path: String, args: [String]) -> Bool {
+   let systemLimit = sysconf(Int32(_SC_ARG_MAX))
