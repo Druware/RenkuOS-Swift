@@ -13,7 +13,9 @@
  * libroot's adaptive heap mutexes spin 50), libroot (the running system's own __mutex_lock() on a
  * mutex created with flag 0x2, MUTEX_FLAG_ADAPTIVE; its kernel calls are not counted).
  * Built by build.sh into build/dispatch-perf/<name>/bin; run on the VM with
- * run-vm.sh <name> lockbench <policy> [iterations, default 200000].
+ * run-vm.sh <name> lockbench <policy> [iterations, default 200000] [threads, default 2].
+ * More threads than CPUs gets lock holders preempted, which a spinning waiter cannot tell apart
+ * from a running holder.
  */
 #include <OS.h>
 #include <pthread.h>
@@ -36,7 +38,8 @@ void __mutex_unlock(lr_mutex *lock);
 static int32 lk;
 static lr_mutex lrlk;
 static int mode, param; // mode 0 orig, 1 cas, 2 us, 3 libroot
-static long kernel_calls[2];
+#define MAX_THREADS 64
+static long kernel_calls[MAX_THREADS];
 static volatile long data[64];
 static long iters;
 
@@ -106,23 +109,24 @@ main(int argc, char **argv)
 	else if (!strncmp(m, "cas", 3)) { mode = 1; param = atoi(m + 3); }
 	else if (!strncmp(m, "us", 2)) { mode = 2; param = atoi(m + 2); }
 	else if (!strcmp(m, "libroot")) { mode = 3; __mutex_init_etc(&lrlk, "lockbench", 0x2); }
-	else { fprintf(stderr, "usage: lockbench orig|cas<N>|us<N>|libroot [iterations]\n"); return 1; }
+	else { fprintf(stderr, "usage: lockbench orig|cas<N>|us<N>|libroot [iterations] [threads]\n"); return 1; }
+	int threads = argc > 3 ? atoi(argv[3]) : 2;
+	if (threads < 1 || threads > MAX_THREADS) { fprintf(stderr, "threads: 1 to %d\n", MAX_THREADS); return 1; }
 	double best = 1e300, worst = 0;
 	long kc = 0;
 	for (int r = 0; r < 5; r++) {
-		pthread_t a, b;
-		kernel_calls[0] = kernel_calls[1] = 0;
+		pthread_t th[MAX_THREADS];
+		memset(kernel_calls, 0, sizeof(kernel_calls));
 		bigtime_t t0 = system_time();
-		pthread_create(&a, NULL, worker, (void *)0);
-		pthread_create(&b, NULL, worker, (void *)1);
-		pthread_join(a, NULL);
-		pthread_join(b, NULL);
-		double per = (double)(system_time() - t0) * 1000.0 / (2.0 * iters);
+		for (int i = 0; i < threads; i++) pthread_create(&th[i], NULL, worker, (void *)(long)i);
+		for (int i = 0; i < threads; i++) pthread_join(th[i], NULL);
+		double per = (double)(system_time() - t0) * 1000.0 / ((double)threads * iters);
 		if (per < best) best = per;
 		if (per > worst) worst = per;
-		kc += kernel_calls[0] + kernel_calls[1];
+		for (int i = 0; i < threads; i++) kc += kernel_calls[i];
 	}
-	printf("lockbench %-8s %10.1f ns/section (worst %.1f), kernel lock calls %.2f%%%s\n", m,
-		best, worst, 100.0 * kc / (5.0 * 2 * iters), mode == 3 ? " (not counted)" : "");
+	printf("lockbench %-8s %d threads %10.1f ns/section (worst %.1f), kernel lock calls %.2f%%%s\n",
+		m, threads, best, worst, 100.0 * kc / (5.0 * threads * iters),
+		mode == 3 ? " (not counted)" : "");
 	return 0;
 }
