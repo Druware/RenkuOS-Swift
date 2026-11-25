@@ -9,6 +9,9 @@
 # the same for Foundation, and installs its macro plugin (for #Predicate), which the
 # -load-plugin-executable below runs on this Mac. Programs find all these libraries at run time
 # in lib/ next to the executable (runtime_loader's default %A/lib), so copy them there.
+# With C++ interop on (-cxx-interoperability-mode=, -enable-experimental-cxx-interop), C++
+# headers can include <swift/bridging> and `import CxxStdlib` works; C++ code that includes a
+# header from -emit-clang-header-path compiles with -I <SDK>/usr/lib/swift (for swiftToCxx/).
 # Also the Swift compiler of the libdispatch and Foundation CMake builds, so it holds the Haiku
 # Swift flags.
 set -eu
@@ -26,5 +29,20 @@ set -- -target aarch64-unknown-haiku -sdk "$root/sysroot/haiku-arm64" \
 	-load-plugin-executable "$sdk/lib/swift/host/plugins/FoundationMacros#FoundationMacros" \
 	-Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/aarch64/glibc-vfs.yaml" \
 	-Xfrontend -import-module -Xfrontend _Concurrency "$@"
+# shortcut: Xcode's swift-frontend injects the libstdc++ module map only for Linux (see
+# libstdcxx-vfs.sh; build-stdlib-haiku.sh installs the overlay, used with its own module cache)
+# and autolinks swiftCxxStdlib only for the platforms in registerCxxInteropLibraries
+# (lib/AST/ModuleDependencies.cpp), so both are added here; <swift/bridging> is in the SDK's
+# include directory. Drop the overlay, cache and -l once the host compiler is one built from
+# swift/, whose patch does both for Haiku.
+for a; do
+	case $a in
+	-cxx-interoperability-mode=off) ;;
+	-cxx-interoperability-mode=* | -enable-experimental-cxx-interop)
+		set -- -Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/aarch64/libstdcxx-vfs.yaml" \
+			-module-cache-path "$sdk/../module-cache" -Xcc -I"$sdk/include" -lswiftCxxStdlib "$@"
+		break ;;
+	esac
+done
 echo "+ xcrun swiftc $*" >&2
 exec xcrun swiftc "$@"

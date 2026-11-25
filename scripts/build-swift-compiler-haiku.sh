@@ -79,39 +79,12 @@ haiku_cmake "$root/cmark" "$cmark_build" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING
 ninja -C "$cmark_build" libcmark-gfm
 
 mkdir -p "$build"
-# shortcut: SwiftCompilerSources import LLVM, clang and Swift headers as clang modules through C++
-# interop, and libstdc++ needs a module map for that, or its headers are pulled textually into
-# each of those modules and clash ("'std::align' has different definitions in different modules").
-# Xcode's swift-frontend injects one only for Linux (getLibStdCxxFileMapping in
-# lib/ClangImporter/ClangIncludePaths.cpp). This clang VFS overlay does what that function does:
-# the SDK's libstdcxx.modulemap with the libstdc++ headers from the function's list that exist
-# filled in at its "/// additional headers" line, and libstdcxx.h, both mapped into the libstdc++
-# include directory clang finds. It goes to SwiftCompilerSources through
-# SWIFT_COMPILER_SOURCES_SDK_FLAGS and to the CMake Swift targets (ASTGen) through
-# CMAKE_Swift_FLAGS. Drop it (and both -ivfsoverlay) once
-# the compiler that builds the compiler is one built from swift/, whose patch injects it for Haiku.
-# libstdcxx_vfs <output dir>: writes libstdcxx.modulemap and libstdcxx-vfs.yaml there.
-libstdcxx_vfs() {
-	cxx_dir=$(xcrun clang++ --target=aarch64-unknown-haiku --sysroot="$sysroot" -E -x c++ -v - \
-		< /dev/null 2>&1 | awk '/^ .*\/include\/c\+\+$/ { print substr($0, 2); exit }')
-	[ -d "$cxx_dir" ] || { echo "no libstdc++ include directory found" >&2; exit 1; }
-	map=$sdk/lib/swift/haiku/libstdcxx.modulemap
-	grep -q '/// additional headers' "$map" || { echo "no injection point in $map" >&2; exit 1; }
-	{
-		sed '/\/\/\/ additional headers/,$d' "$map"
-		sed -n '/additionalFiles\[\] = {/,/};/p' "$root/swift/lib/ClangImporter/ClangIncludePaths.cpp" |
-			grep -o '"[^"]*"' | tr -d '"' | while read -r h; do
-				[ ! -e "$cxx_dir/$h" ] || printf '  header "%s"\n' "$h"
-			done
-		sed -n '/\/\/\/ additional headers/,$p' "$map"
-	} > "$1/libstdcxx.modulemap"
-	cat > "$1/libstdcxx-vfs.yaml" <<-EOF
-	{ "version": 0, "roots": [ { "name": "$cxx_dir", "type": "directory", "contents": [
-	  { "name": "module.modulemap", "type": "file", "external-contents": "$1/libstdcxx.modulemap" },
-	  { "name": "libstdcxx.h", "type": "file", "external-contents": "$sdk/lib/swift/haiku/libstdcxx.h" } ] } ] }
-	EOF
-}
-libstdcxx_vfs "$build"
+# SwiftCompilerSources import LLVM, clang and Swift headers as clang modules through C++ interop,
+# which needs the libstdc++ module map overlay of libstdcxx-vfs.sh (see its shortcut). It goes to
+# SwiftCompilerSources through SWIFT_COMPILER_SOURCES_SDK_FLAGS and to the CMake Swift targets
+# (ASTGen) through CMAKE_Swift_FLAGS.
+. "$root/scripts/libstdcxx-vfs.sh"
+libstdcxx_vfs "$sdk/lib/swift/haiku" "$build"
 
 # shortcut: with Swift in the compiler, the build runs swift-def-to-strings-converter,
 # swift-serialize-diagnostics and swift-compatibility-symbols from SWIFT_NATIVE_SWIFT_TOOLS_PATH
@@ -176,14 +149,16 @@ echo "build and install: $(( $(date +%s) - start )) s"
 
 # The SDK's lib/swift, minus what is not for a RenkuOS-hosted compiler: host/ holds the Mac
 # FoundationMacros plugin, clang/ the Mac-side copy of clang's headers (the symlink installed
-# above points at the Haiku clang's own), glibc-vfs.yaml the Xcode compiler's injection of
-# glibc.modulemap (this compiler's ClangImporter does it itself).
+# above points at the Haiku clang's own), glibc-vfs.yaml and libstdcxx-vfs.yaml the Xcode
+# compiler's injection of glibc.modulemap and libstdcxx.modulemap (this compiler's ClangImporter
+# does both itself).
 for d in "$sdk"/lib/swift/*; do
 	case ${d##*/} in host | clang) continue ;; esac
 	rm -rf "$prefix/lib/swift/${d##*/}"
 	cp -R "$d" "$prefix/lib/swift/"
 done
-rm -f "$prefix/lib/swift/haiku/aarch64/glibc-vfs.yaml"
+rm -f "$prefix/lib/swift/haiku/aarch64/glibc-vfs.yaml" "$prefix/lib/swift/haiku/aarch64/libstdcxx-vfs.yaml" \
+	"$prefix/lib/swift/haiku/aarch64/libstdcxx.modulemap"
 
 "$llvm_bin/llvm-readelf" -d "$prefix/bin/swift-frontend" | grep -E 'NEEDED|RUNPATH'
 ls -l "$prefix/bin" | grep swift

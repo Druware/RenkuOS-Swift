@@ -85,6 +85,19 @@ index bdee1320..b23f6733 100644
        # Compiler's INSTALL_RPATH is set to libs in the build directory
        # For building stdlib, use stdlib in the builder's resource directory
        # because the runtime may not be built yet.
+diff --git a/lib/AST/ModuleDependencies.cpp b/lib/AST/ModuleDependencies.cpp
+index 1baaabd0..a5718583 100644
+--- a/lib/AST/ModuleDependencies.cpp
++++ b/lib/AST/ModuleDependencies.cpp
+@@ -614,7 +614,7 @@ void swift::dependencies::registerCxxInteropLibraries(
+                     })) {
+     // Only link with CxxStdlib on platforms where the overlay is available.
+     if (Target.isOSDarwin() || Target.isOSLinux() || Target.isOSWindows() ||
+-        Target.isOSFreeBSD())
++        Target.isOSFreeBSD() || Target.isOSHaiku())
+       RegistrationCallback(LinkLibrary{"swiftCxxStdlib", LibraryKind::Library,
+                                        hasStaticCxxStdlib});
+   }
 diff --git a/lib/Basic/CMakeLists.txt b/lib/Basic/CMakeLists.txt
 index 55ac6b12..7538b58a 100644
 --- a/lib/Basic/CMakeLists.txt
@@ -472,6 +485,41 @@ index 7ac32f3b..55e68ba8 100644
  
  import Swift
  
+diff --git a/stdlib/public/Cxx/std/CMakeLists.txt b/stdlib/public/Cxx/std/CMakeLists.txt
+index 0165f9af..742b249f 100644
+--- a/stdlib/public/Cxx/std/CMakeLists.txt
++++ b/stdlib/public/Cxx/std/CMakeLists.txt
+@@ -68,7 +68,7 @@ add_swift_target_library(swiftCxxStdlib STATIC NO_LINK_NAME IS_STDLIB IS_SWIFT_O
+     DEPLOYMENT_VERSION_XROS ${COMPATIBILITY_MINIMUM_DEPLOYMENT_VERSION_XROS}
+ 
+     LINK_FLAGS "${SWIFT_RUNTIME_SWIFT_LINK_FLAGS}"
+-    TARGET_SDKS ALL_APPLE_PLATFORMS LINUX LINUX_STATIC WINDOWS ANDROID FREEBSD
++    TARGET_SDKS ALL_APPLE_PLATFORMS LINUX LINUX_STATIC WINDOWS ANDROID FREEBSD HAIKU
+     MACCATALYST_BUILD_FLAVOR zippered
+     INSTALL_IN_COMPONENT compiler
+     INSTALL_BINARY_SWIFTMODULE NON_DARWIN_ONLY
+diff --git a/stdlib/public/Cxx/std/String.swift b/stdlib/public/Cxx/std/String.swift
+index dc72c2df..9ef9cdd1 100644
+--- a/stdlib/public/Cxx/std/String.swift
++++ b/stdlib/public/Cxx/std/String.swift
+@@ -29,7 +29,7 @@ extension std.string {
+ 
+       // Note that we might be compiling with libc++ on Linux, even if it's not
+       // the default stdlib on a particular distro. 
+-#if os(Linux)
++#if os(Linux) || os(Haiku)
+       unsafe std.string(buffer, string.utf8.count, .init())
+ #else
+       unsafe std.string(buffer, string.utf8.count)
+@@ -46,7 +46,7 @@ extension std.string {
+ 
+   @_alwaysEmitIntoClient
+   public init(_ string: UnsafePointer<CChar>) {
+-#if os(Linux)
++#if os(Linux) || os(Haiku)
+     unsafe self.init(string, UTF8._nullCodeUnitOffset(in: string), .init())
+ #else
+     unsafe self.init(string, UTF8._nullCodeUnitOffset(in: string))
 diff --git a/stdlib/public/Platform/CMakeLists.txt b/stdlib/public/Platform/CMakeLists.txt
 index c185e423..b757db2e 100644
 --- a/stdlib/public/Platform/CMakeLists.txt

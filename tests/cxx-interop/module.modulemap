@@ -1,0 +1,5 @@
+module CxxTypes { header "Types.h" requires cplusplus export * }
+module CxxStd { header "Std.h" requires cplusplus export * }
+module CxxModern { header "Modern.h" requires cplusplus export * }
+module CxxShape { header "Shape.h" requires cplusplus export * }
+module CxxNative { header "Native.h" requires cplusplus export * }

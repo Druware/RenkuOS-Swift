@@ -51,6 +51,11 @@ glibc_vfs() {
 	EOF
 }
 glibc_vfs "$build/lib/swift/haiku/aarch64" "$build/glibc-vfs.yaml"
+# The C++ interop overlays (Cxx, CxxStdlib) import libstdc++ as a module, so they need the
+# libstdc++ module map overlay of libstdcxx-vfs.sh; the build takes it from the source map and
+# keeps its module cache in the build tree. It is installed for programs too (swiftc-haiku.sh).
+. "$root/scripts/libstdcxx-vfs.sh"
+libstdcxx_vfs "$root/swift/stdlib/public/Cxx/libstdcxx" "$build"
 
 # shortcut: Haiku's <sys/cdefs.h> defines __END_DECLS as "};", and Concurrency includes the
 # libdispatch headers (which use it) as user headers, where swift/CMakeLists.txt makes
@@ -86,7 +91,7 @@ cmake -G Ninja -S "$root/swift" -B "$build" \
 	-DSWIFT_BUILD_DYNAMIC_SDK_OVERLAY=YES -DSWIFT_BUILD_STATIC_SDK_OVERLAY=NO \
 	-DSWIFT_STDLIB_ASSERTIONS=NO -DSWIFT_STDLIB_BUILD_PRIVATE=NO \
 	-DSWIFT_STDLIB_EXTRA_C_COMPILE_FLAGS=-Wno-error=c++98-compat-extra-semi \
-	-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="-Xcc;$haiku_tls;-Xcc;-ivfsoverlay;-Xcc;$build/glibc-vfs.yaml;-no-verify-emitted-module-interface" \
+	-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="-Xcc;$haiku_tls;-Xcc;-ivfsoverlay;-Xcc;$build/glibc-vfs.yaml;-Xcc;-ivfsoverlay;-Xcc;$build/libstdcxx-vfs.yaml;-no-verify-emitted-module-interface" \
 	-DSWIFT_ENABLE_EXPERIMENTAL_STRING_PROCESSING=YES \
 	-DSWIFT_PATH_TO_STRING_PROCESSING_SOURCE="$root/swift-experimental-string-processing" \
 	-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=YES \
@@ -97,12 +102,23 @@ cmake -G Ninja -S "$root/swift" -B "$build" \
 	-DSWIFT_ENABLE_BACKTRACING=NO -DSWIFT_ENABLE_RUNTIME_MODULE=NO -DSWIFT_ENABLE_VOLATILE=NO \
 	-DSWIFT_ENABLE_DISPATCH=YES -DSWIFT_PATH_TO_LIBDISPATCH_SOURCE="$root/swift-corelibs-libdispatch" \
 	-Ddispatch_DIR="$dispatch/cmake/modules" \
-	-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=NO
+	-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=YES
 
 # swift-stdlib-haiku is not in "all" but owns the libstdc++ modulemap copy that install expects.
 ninja -C "$build" all swift-stdlib-haiku
 ninja -C "$build" install
 glibc_vfs "$prefix/lib/swift/haiku/aarch64" "$prefix/lib/swift/haiku/aarch64/glibc-vfs.yaml"
+libstdcxx_vfs "$prefix/lib/swift/haiku" "$prefix/lib/swift/haiku/aarch64"
+# The headers C++ code needs to include a generated Swift header (swiftToCxx/) or to annotate its
+# types for Swift (swift/bridging), installed where the compiler build installs them; they are
+# plain copies of these sources, so they need no compiler build.
+mkdir -p "$prefix/lib/swift/swiftToCxx" "$prefix/include/swift"
+cp "$root/swift/lib/PrintAsClang/_SwiftCxxInteroperability.h" \
+	"$root/swift/lib/PrintAsClang/_SwiftStdlibCxxOverlay.h" \
+	"$root/swift/lib/PrintAsClang/experimental-interoperability-version.json" "$prefix/lib/swift/swiftToCxx/"
+cp "$root/swift/lib/ClangImporter/SwiftBridging/swift/bridging" \
+	"$root/swift/lib/ClangImporter/SwiftBridging/swift/bridging.modulemap" "$prefix/include/swift/"
+cp "$root/swift/lib/ClangImporter/SwiftBridging/module.modulemap" "$prefix/include/"
 # shortcut: Xcode ships no swift-autolink-extract, which swiftc needs to link ELF programs. It is
 # a mode of swift-frontend picked by argv[0]; swiftc-haiku.sh passes -tools-directory to find it.
 mkdir -p "$prefix/bin"
