@@ -1,0 +1,97 @@
+#!/bin/sh
+# Package the RenkuOS-hosted Swift toolchain (build/haiku-arm64-toolchain/usr, see
+# scripts/build-toolchain-all.sh) as build/swift-6.4.3-aarch64-unknown-haiku.tar.xz, the binary that
+# the RenkuOSPorts recipe dev-lang/swift_lang_bin installs. The tarball has one top-level directory,
+# swift-6.4.3-aarch64-unknown-haiku/, laid out as the toolchain is installed (relocatable: every
+# tool finds the rest through its own path), with only what compiling, linking and running Swift
+# and C/C++ on RenkuOS needs:
+#   bin/          the Swift tools ($swift_bin) and clang, clang++, clang-cpp, ld.lld and the LLVM
+#                 binutils ($llvm_bin_keep), symlinks kept as symlinks;
+#   lib/swift/    the SDK (lib/swift/haiku: stdlib, Dispatch, Foundation, swiftrt.o), the C module
+#                 maps and shims, the host plugins and swift-syntax libraries (lib/swift/host);
+#   lib/clang/21  clang's resource dir (lib/swift/clang points at it);
+#   lib/haiku-emutls-once.o  for user C++ that uses std::call_once (see haiku-emutls-once.cpp);
+#   share/        features.json, compatibility symbols, the diagnostics' educational notes.
+# Left out, needed only to rebuild the compiler or to build tools against LLVM: the static .a
+# libraries, lib/cmake, include/, local/include, the shared libLTO, libclang, libclang-cpp,
+# libRemarks, libIndexStore, libCASPluginTest and libswiftDemangle (nothing packaged NEEDs them),
+# llvm-config and llvm-tblgen, the non-Haiku linker and driver names (lld-link, ld64.lld, wasm-ld,
+# clang-cl, clang-cache), and the SDK's macOS FoundationMacros plugin (host/plugins/FoundationMacros,
+# for cross builds on the Mac).
+# Every ELF file is stripped with llvm-strip --strip-debug: the symbol tables stay (dynamic symbols,
+# backtraces), only DWARF goes. The build's assertions are not touched.
+# Checks, which fail the script: every listed tool is installed, nothing in the package is Mach-O,
+# and every NEEDED library that the package does not contain is in $system_libs, which the
+# recipe's REQUIRES covers (change both together).
+# Prints the uncompressed and compressed sizes and the SHA-256 (the recipe's CHECKSUM_SHA256).
+# shortcut: a binary package of a toolchain cross-built on a Mac, as the user chose; replace with
+# a recipe that builds the toolchain natively on RenkuOS once the toolchain can build itself.
+# Needs: scripts/build-swift-driver-haiku.sh done (the whole toolchain installed), build/host-llvm
+# (llvm-readelf, llvm-strip), xz, about 2 GiB free.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+prefix=$root/build/haiku-arm64-toolchain/usr
+name=swift-6.4.3-aarch64-unknown-haiku
+stage=$root/build/$name
+tarball=$root/build/$name.tar.xz
+llvm_bin=$root/build/host-llvm/bin
+
+swift_bin="swift-frontend swift-driver swift swiftc swift-legacy-driver swiftc-legacy-driver
+	swift-api-digester swift-autolink-extract swift-cache-tool swift-demangle swift-help
+	swift-plugin-server swift-symbolgraph-extract swift-synthesize-interface"
+llvm_bin_keep="clang-21 clang clang++ clang-cpp lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy
+	llvm-strip llvm-objdump llvm-readobj llvm-readelf"
+# NEEDED libraries the system provides, by package: haiku (libroot, libbsd, libnetwork),
+# gcc_syslibs (libstdc++, libgcc_s), libexecinfo, zlib, zstd, ncurses6 (swift-driver's terminal
+# output), libxml2 (FoundationXML), curl (FoundationNetworking).
+system_libs="libroot.so libbsd.so libnetwork.so libstdc++.so.6 libgcc_s.so.1 libexecinfo.so.1.1
+	libz.so.1 libzstd.so.1 libncursesw.so.6 libxml2.so.16 libcurl.so.4"
+
+df -h "$root"
+[ -x "$prefix/bin/swift-driver" ] ||
+	{ echo "no $prefix/bin/swift-driver: run scripts/build-toolchain-all.sh first" >&2; exit 1; }
+
+rm -rf "$stage" "$tarball"
+mkdir -p "$stage/bin" "$stage/lib"
+# cp -RP copies the symlinks (swiftc -> swift-driver, clang++ -> clang, ...) as symlinks, and
+# fails on a missing name.
+(cd "$prefix/bin" && cp -RP $swift_bin $llvm_bin_keep "$stage/bin/")
+(cd "$prefix/lib" && cp -RP swift clang haiku-emutls-once.o "$stage/lib/")
+cp -RP "$prefix/share" "$stage/"
+rm -rf "$stage/lib/swift/host/plugins/FoundationMacros"
+
+# Strip the ELF files and collect their NEEDED entries; refuse Mach-O.
+needed=$stage.needed
+: > "$needed"
+find "$stage" -type f | while read -r f; do
+	case $(od -An -tx1 -N4 "$f" | tr -d ' \n') in
+	7f454c46)
+		"$llvm_bin/llvm-strip" --strip-debug "$f"
+		"$llvm_bin/llvm-readelf" -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' >> "$needed";;
+	cffaedfe|cefaedfe|cafebabe)
+		echo "Mach-O file in the package: $f" >&2; exit 1;;
+	esac
+done
+external=$(sort -u "$needed" | while read -r lib; do
+	[ -n "$(find "$stage" -name "$lib" -print -quit)" ] || echo "$lib"
+done)
+rm "$needed"
+echo "== NEEDED libraries not in the package:" $external
+for lib in $external; do
+	case " $(echo $system_libs) " in
+	*" $lib "*) ;;
+	*) echo "unexpected NEEDED $lib: add its package to the recipe's REQUIRES and to system_libs" >&2
+		exit 1;;
+	esac
+done
+
+# --no-xattrs and COPYFILE_DISABLE leave out macOS metadata (no ._* files); owner root on Haiku.
+COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname user --gname root \
+	-C "$root/build" -cf - "$name" | xz -T0 -9 > "$tarball.part"
+mv "$tarball.part" "$tarball"
+
+echo "== $tarball"
+echo "uncompressed: $(du -shA "$stage" | cut -f1) ($(du -sk "$stage" | cut -f1) KiB on disk)"
+echo "compressed: $(du -shA "$tarball" | cut -f1) ($(wc -c < "$tarball" | tr -d ' ') bytes)"
+echo "sha256: $(shasum -a 256 "$tarball" | cut -d' ' -f1)"
+rm -rf "$stage"
