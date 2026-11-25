@@ -14,7 +14,7 @@ Main limits:
 
 - Everything depends on **workarounds for two loader limitations** (TLS descriptors, lld's segment layout) until the OS branches in section 4 are deployed: programs use emulated TLS and link with `--no-rosegment -z norelro`.
 - The toolchain is **cross-built on a Mac and shipped as a binary**. RenkuOS now rebuilds libdispatch, the stdlib and the Dispatch overlay natively with it (section 7), but the compiler itself (LLVM, swift-frontend, swift-driver) is not rebuilt there.
-- The OS-side fixes are **local commits only**: none is pushed, none is on a shared VM.
+- The OS-side fixes are **local commits only**: none is pushed, none is on a shared VM, and they are all validated together on the test VM (section 8).
 - Some libdispatch features are stubbed (signal sources) and performance of cross-thread wake-ups is poor on virtualised hardware (section 4).
 
 ## 2. How to use it
@@ -85,7 +85,7 @@ Separately, `swift-tools-support-core` leaves `SIGKILLTHR` out of its spawn sigd
 
 ## 4. OS changes found by the port
 
-All branches are in `/Users/arsatori/Sources/local/RenkuOS/Source`, based on `stable/arm64`, each commit message carries the test notes. `origin` is RenkuOS/Source and `fork` is DruSatori/Source. None is pushed; none is deployed on a shared VM. `test/swift-integration` is a local merge of six branches for testing. The first five are deployed together on the test VM RenkuOS-swift-test (section 8), and the vfork fix is being deployed there now (section 9).
+All branches are in `/Users/arsatori/Sources/local/RenkuOS/Source`, based on `stable/arm64`, each commit message carries the test notes. `origin` is RenkuOS/Source and `fork` is DruSatori/Source. None is pushed; none is deployed on a shared VM. `test/swift-integration` is a local merge of 8 branches for testing, at f247851bc6, and all 8 are deployed together on the test VM RenkuOS-swift-test (section 8).
 
 | Branch | Fixes | Tested | Measured effect | State |
 |---|---|---|---|---|
@@ -94,7 +94,9 @@ All branches are in `/Users/arsatori/Sources/local/RenkuOS/Source`, based on `st
 | `fix/swift-posix-compat` (4 commits) | `posix_spawn` with `SETSIGDEF` and a full set failed with EINVAL (TSC and llbuild); `__END_DECLS` stray semicolon; `exit()` ran key destructors (libdispatch crash); `issetugid()` always returned 1 | `posix_spawn_sigdef_test` added; the others per commit text | spawn no longer fails; no workaround needed in TSC and the libdispatch atexit flag | committed locally, not pushed, not deployed |
 | `perf/libroot-malloc-adaptive` (1 commit) | heap mutexes now adaptive and spin up to 50 us while the holder runs; before, every contended hand-off slept | QEMU/hvf, 4 vCPUs, best of 5; 60 s cross-thread malloc/free stress with forks, 0 bad blocks | `malloc_xthread` 45.8 us to 0.10 us and 48.5 us to 0.07 us per pair; libdispatch `async_serial` 45.7 us to 0.11 us | committed locally, not pushed, not deployed |
 | `perf/arm64-idle-poll` | EXPERIMENT, "not for merge": `idle_poll <us>` kernel setting polls for work before halting an idle CPU and skips the reschedule ICI | QEMU/hvf, 4 vCPUs, best of 5, same image | at idle_poll 50: `sem_pingpong` 54.9 to 4.1 us, `cond_pingpong` 51.2 to 3.1 us, `sem_wake_latency` 15.7 to 1.3 us, `async_serial` 48.8 to 3.1 us; idle desktop host CPU unchanged (10.9% vs 10.8%) | committed locally; open points in the commit: not clamped, interrupts wait up to the poll time, a barrier added to `enqueue()` on every architecture, untested on Parallels, x86 and hardware |
-| `fix/vfork-heap-safe` (1 commit, 1ceb10de7e, off `stable/arm64` 5ab4dd4ff3, worktree `Source-vfork-heap`) | the swift-driver fork hang; see the details below | QEMU/hvf, 4 vCPUs; new test `posix_spawn_threads_test` | test failed 23 of 23 runs unfixed, passed 15 of 15 fixed; a 32-file `swiftc -j 8` build loop hung 6 of 30 builds unfixed and 0 of 20 fixed; spawn cost unchanged | committed locally, not pushed, not deployed; merged into `test/swift-integration` as 7b6d692c8b; not yet verified on the Parallels VMs or on the real Dispatch overlay compile at `-j 8` natively (in progress, section 9) |
+| `fix/vfork-heap-safe` (1 commit, 1ceb10de7e, off `stable/arm64` 5ab4dd4ff3, worktree `Source-vfork-heap`) | the swift-driver fork hang; see the details below | QEMU/hvf, 4 vCPUs; new test `posix_spawn_threads_test` | test failed 23 of 23 runs unfixed, passed 15 of 15 fixed; a 32-file `swiftc -j 8` build loop hung 6 of 30 builds unfixed and 0 of 20 fixed; spawn cost unchanged | committed locally, not pushed, not deployed; merged into `test/swift-integration` as 7b6d692c8b; verified on Parallels as well: on RenkuOS-swift-test (4 vCPUs, same VM, `idle_poll` 0 both sides) `posix_spawn_threads_test` failed 5 of 5 before and passed 5 of 5 after, and the overlay fork-hang repro at `-j 8` hung 8 of 100 runs before and 0 of 100 after (at `-j 1`, 0 of 10 on both sides); the hang rate varies by batch (one batch of 20 unfixed runs had 0 hangs), which is why 100 runs were used |
+| `fix/posix-spawn-eintr` (0fc6b0e72b, off `stable/arm64` 5ab4dd4ff3, worktree `Source-spawn-eintr`) | the `posix_spawn()` parent's read of the child's exec status did not retry on EINTR, so a signal handler without SA_RESTART made it return 0 and lose the exec error (the child then exited 127) | new `posix_spawn_eintr_test`: 2000 spawns of a missing file while SIGALRM fires every 200 us, every call must return ENOENT; QEMU | failed 18 of 18 runs unfixed (over 1000 of the 2000 spawns returned 0 in each), passed 21 of 21 fixed | committed locally, not pushed |
+| `fix/fork-env-lock` (2837eef138, on top of `fix/vfork-heap-safe`, worktree `Source-fork-env`) | `fork()` never took the env lock in the parent; `setenv()` frees the old string before allocating the new one, and that allocation can block on the heap lock `fork()` holds, so a child forked then got an `environ` pointing at freed memory. `fork()` now takes the env lock after the prepare hooks and before the heap locks, and the now-redundant atfork hook is removed | new `fork_environ_test`: 2000 forks while 4 threads set, replace and unset 64 variables each, each child walks `environ` and calls `clearenv()`; QEMU; a `pthread_atfork` probe whose handlers call `setenv` and `getenv` ran 100 forks with no deadlock | failed 18 of 18 runs unfixed (36 to 68 children per run hit a double free), passed 21 of 21 fixed | committed locally, not pushed |
 
 #### `fix/vfork-heap-safe` details
 
@@ -117,10 +119,10 @@ Source: commit ab41d00 (`tests/dispatch-perf`) and the raw output in `build/disp
 - **`/bin/profile` is broken on arm64.** It attributes every sample to the commpage: `build/dispatch-perf/profile-group_notify-emu.txt` shows 513 of 513 ticks as `commpage`, "no functions were hit". The profiles in `build/dispatch-perf/` are therefore not usable for attribution, which is why the diagnosis above used microbenchmarks.
 - **Intermittent hang at program start, seen only under QEMU.** Not described in any file I read; the orchestrator brief is the source. `build/dispatch-perf/qemu-run2.txt` has two `HUNG after 300s: ./bench_dispatch` entries, which may be the same or a different symptom; I could not tell.
 - **Pre-existing intermittent libdispatch hang in `group_notify`**, reported as 2 of about 14 QEMU boots on images without the malloc change (the brief's figure; the two hung `bench_dispatch` runs in `qemu-run2.txt` are consistent with it but I did not count boots). Whether the malloc change removes it is not established.
-- **swift-driver fork hang on RenkuOS:** cause found and fixed on branch `fix/vfork-heap-safe` (section 4). The Dispatch overlay's `-j 8 -num-threads 8` compile hung in 5 of 10 runs at `-j 8` and 0 at `-j 1` (`build/selfhost/fork-hang-repro.log`, commit 96ae3e2), and in both self-host runs it needed a manual kill and retry (section 7); those runs predate the fix.
-- **Two adjacent bugs found during that work, an implementer is fixing them, results pending (in progress):**
-  - `posix_spawn()`'s parent `read()` does not retry on EINTR, so a signal during a spawn makes it return 0 and lose a later exec error.
-  - `fork()` never takes the env lock in the parent, so a fork child can see a half-updated `environ`.
+- **swift-driver fork hang on RenkuOS:** cause found and fixed on branch `fix/vfork-heap-safe` (section 4), verified on QEMU and on Parallels. The Dispatch overlay's `-j 8 -num-threads 8` compile hung in 5 of 10 runs at `-j 8` and 0 at `-j 1` (`build/selfhost/fork-hang-repro.log`, commit 96ae3e2), and in both self-host runs it needed a manual kill and retry (section 7); those runs predate the fix.
+- **Two adjacent bugs found during that work are fixed** on `fix/posix-spawn-eintr` and `fix/fork-env-lock` (section 4). Two minor hazards the fix agents found are not fixed:
+  - When exec fails, `spawn_using_fork` reaps the child only with `waitpid(..., WNOHANG)`, so a child that has not exited yet is left as a zombie.
+  - `fork()` called from a signal handler can deadlock if the interrupted thread holds the env lock. The heap locks already carried this risk.
 - **`dispatch_group` is slow** (`group_notify` about 210 to 230 us, `group_wait` about 18 us in the QEMU runs), bounded by the wake-up costs above.
 - **No native-build recipe yet.** The package is a Mac-built binary; a recipe that builds the toolchain on RenkuOS is for later and depends on the self-host work.
 - Dispatch signal sources do not fire (no signalfd); address waiters use hashed condition variables (ledger above).
@@ -179,7 +181,14 @@ The commit message gives "about 330 s" for the stdlib build.
 
 Dropped relative to the cross build, per the header: sysroot, target and linker flags (the native clang defaults to emulated TLS and `--no-rosegment -z norelro`), the glibc VFS overlay (the native swift-frontend injects `glibc.modulemap` itself), the Xcode shortcuts; interface verification stays on. The configure also passes `-Wno-error=c++98-compat-extra-semi` for Haiku's `<sys/cdefs.h>`, as the cross build does.
 
-**The fork hang.** In both runs, which predate the `fix/vfork-heap-safe` fix (section 4), the overlay's `-j 8 -num-threads 8` compile hit the swift-driver fork hang (section 5): the step waited, was killed by hand on the VM, and was rerun as `overlay manifest`, which then took 3 s. The overlay is therefore not yet an unattended build.
+**The fork hang.** In both runs, which predate the `fix/vfork-heap-safe` fix (section 4), the overlay's `-j 8 -num-threads 8` compile hit the swift-driver fork hang (section 5): the step waited, was killed by hand on the VM, and was rerun as `overlay manifest`, which then took 3 s. That was true of runs 1 and 2 only; runs 3 and 4 below were unattended.
+
+**Runs 3 and 4, on the fixed OS.** Two further runs on RenkuOS-swift-test (4 vCPUs), each all steps at `-j8`, exit 0, no manual kill, with the native SDK tests and the Foundation combo passing. Their output is kept apart from runs 1 and 2.
+
+| Run | OS build | Wall | stdlib_build | overlay | Output |
+|---|---|---|---|---|---|
+| 3 | vfork-fixed (7b6d692c8b) | 425 s | 313 s | 3 s | `build/selfhost/run3-vfork/` |
+| 4 | full integration (f247851bc6) | 389 s | 285 s | 4 s | `build/selfhost/run4-integration/` |
 
 ## 8. Integration test VM (RenkuOS-swift-test)
 
@@ -205,7 +214,21 @@ Dropped relative to the cross build, per the header: sysroot, target and linker 
 - **malloc_stress**, 60 s, 4 runs: 0 bad blocks, 4.2 to 5.3 M cross-thread blocks and about 1780 forks per run with 0 bad, team RAM growth 1.0 to 1.7 MiB: PASS.
 - **Not verified:** the package on a system without `haiku_devel` or gcc; booting the ISO from a CD (only the disk made from it).
 
-## 9. In progress
+### Full integration build (f247851bc6)
 
-1. Parallels before and after for the vfork fix on `RenkuOS-swift-test` (merged into `test/swift-integration` as 7b6d692c8b): the regression test, the fork-hang repro, and a full self-host build at `-j8` with no manual kill.
-2. The two adjacent fixes (`posix_spawn` EINTR, `fork()` env lock), as listed in section 5.
+- **ISO:** `/Users/arsatori/Sources/local/RenkuOS/build-arm64/RenkuOS-arm64-swift-integration-all.iso`, sha256 `47917e82d463a18e177e466ba085042e6edb71d39a8eba951805bc493ad5d458`. Rollback: the earlier build is in `RenkuOS-arm64-swift-integration-vfork.iso`.
+- **Deploy:** in place, by swapping the haiku and haiku_devel packages on the stopped disk with `bfs_shell`; `pkgman` cannot be used because the version string is unchanged. The VM now runs f247851bc6 at `idle_poll` 0 with swift_lang_bin active.
+- **Marker:** `fork()` in the booted `libroot.so` calls `__env_before_fork`, which the previous build's does not. The EINTR change has no code marker; its test is the evidence.
+- **Results, every check passed:**
+  - the four libroot regression tests (sigdef, threads, eintr, fork_environ), 3 runs each, 12 of 12;
+  - tls-probe 4/4, swift-hello 5/5, dispatch 15/15, concurrency 5/5, foundation 8/8, corelibs-foundation 6/6, native-clang 6/6 and native-swift 14/14, all against the installed package;
+  - malloc_stress 60 s: 4.3 M blocks, 1838 forks, 0 bad;
+  - self-host run 4 (section 7);
+  - at `idle_poll` 50, `group_notify` 32295 ns/op and `sem_pingpong` 3804 ns/op, in line with the earlier runs; `idle_poll` was set back to 0 afterwards.
+- **Not verified:** booting the ISO itself; rare intermittent failures, since each runner ran once; the regression tests on the old build in this round (their before and after results are the QEMU ones in section 4).
+
+## 9. Next steps (not started)
+
+1. You decide on merging, pushing and deploying (section 6).
+2. Optionally, a native-TLS variant: the loader branch is on the test VM, so a stdlib built without emulated TLS and the link-layout flags could be validated there. The shipped toolchain must keep emulated TLS until the loader branch is deployed everywhere it runs.
+3. A native-build recipe, later.
