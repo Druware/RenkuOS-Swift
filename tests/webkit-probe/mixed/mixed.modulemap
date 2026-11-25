@@ -1,0 +1,7 @@
+// Mapped into include/ as module.modulemap by the VFS overlay CMakeLists.txt writes, as WebKit maps
+// its glib, libsoup and wtf module maps (Source/cmake/linux-modulemaps).
+module MixedCxx {
+    header "Mixed.h"
+    requires cplusplus
+    export *
+}

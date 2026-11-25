@@ -1,8 +1,8 @@
 #!/bin/sh
 # Check that the Swift toolchain installed on RenkuOS gives WebKit's CMake build what it needs to
-# enable Swift with C++ interop (notes/06-cxx-interop-plan.md, step 7): copy the sources here to a
-# scratch directory on the VM and, there, with /boot/system/bin/swiftc (swift-driver), the
-# toolchain's clang and clang++ and the VM's own cmake and ninja (cases.sh), run:
+# enable Swift with C++ interop (notes/06-cxx-interop-plan.md, steps 7 and 8): copy the sources
+# here to a scratch directory on the VM and, there, with /boot/system/bin/swiftc (swift-driver),
+# the toolchain's clang and clang++ and the VM's own cmake and ninja (cases.sh), run:
 #   target-info  swiftc -print-target-info, with and without -target: valid JSON (read with
 #                CMake's string(JSON), as WebKit reads it) for aarch64-unknown-haiku whose
 #                runtimeResourcePath and runtimeLibraryPaths are directories, with swiftToCxx/;
@@ -14,10 +14,18 @@
 #                (language mode 6, upcoming features, -Werror groups, concurrency, macros);
 #   cmake        cmake/: a LANGUAGES C CXX Swift project with CMP0157 NEW, which runs our copy of
 #                WebKit's _WEBKIT_DETECT_SWIFT_CXX_INTEROP_SUPPORT and reports COMPILER_IS_CLANG,
-#                configured, built with ninja and run, without and with CMAKE_Swift_COMPILER_TARGET.
+#                configured, built with ninja and run, without and with CMAKE_Swift_COMPILER_TARGET;
+#   mixed        mixed/: a C++ library, a Swift library that calls it through its own module map
+#                and VFS overlay, and a C++ program that calls the Swift library through its
+#                generated header (step 8), built in one cmake --build; the output must be exactly
+#                the expected lines; touching a Swift file must rerun the header command, and a
+#                new exposed function must rewrite the header and recompile the C++ including it;
+#   mixed-native the same with native TLS (-fno-emulated-tls) for its C and C++ code and without
+#                haiku-emutls-once.o; needs a TLSDESC-capable runtime_loader, so it is not in the
+#                default list (like HAIKU_TLS=native elsewhere): run.sh mixed-native.
 # A case fails if swiftc falls back to the legacy driver. Prints each case's commands and output;
 # keeps each case's log in build/webkit-probe/<case>.log; exits 0 only if every case exits 0.
-# Usage: run.sh [case...] (default: all of them). SWIFTC=<path on the VM> picks another swiftc
+# Usage: run.sh [case...] (default: all but mixed-native). SWIFTC=<path on the VM> picks another swiftc
 # (default /boot/system/bin/swiftc, from the swift_lang_bin package).
 # Needs: the swift_lang_bin package and cmake and ninja installed on the VM, and the VM up
 # (RenkuOS-on-Parallels/build-vm; VM=RenkuOS-swift-test picks that VM).
@@ -28,7 +36,7 @@ root=$(cd "$here/../.." && pwd)
 ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 out=$root/build/webkit-probe
 remote=/boot/home/webkit-probe.$$
-cases=${*:-"target-info typecheck header batch flags cmake"}
+cases=${*:-"target-info typecheck header batch flags cmake mixed"}
 swiftc=${SWIFTC:-/boot/system/bin/swiftc}
 
 rm -rf "$out"
