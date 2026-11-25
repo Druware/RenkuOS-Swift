@@ -13,7 +13,7 @@ index e18f73c..e652c9c 100644
      /// Get the directory name.
      ///
 diff --git a/Sources/TSCBasic/Process/Process.swift b/Sources/TSCBasic/Process/Process.swift
-index 2d0c8d7..667e691 100644
+index 2d0c8d7..910f64d 100644
 --- a/Sources/TSCBasic/Process/Process.swift
 +++ b/Sources/TSCBasic/Process/Process.swift
 @@ -628,7 +628,7 @@ public final class Process {
@@ -47,7 +47,7 @@ index 2d0c8d7..667e691 100644
          var fileActions: posix_spawn_file_actions_t? = nil
        #else
          var fileActions = posix_spawn_file_actions_t()
-@@ -1320,7 +1326,7 @@ extension Process: Hashable {
+@@ -1320,12 +1326,30 @@ extension Process: Hashable {
  // MARK: - Private helpers
  
  #if !os(Windows)
@@ -56,6 +56,37 @@ index 2d0c8d7..667e691 100644
  public typealias swiftpm_posix_spawn_file_actions_t = posix_spawn_file_actions_t?
  #else
  public typealias swiftpm_posix_spawn_file_actions_t = posix_spawn_file_actions_t
+ #endif
+ 
++#if os(Haiku)
++// Haiku's <sys/wait.h> puts the exit code in the low byte and the signal in the next one.
++private func WIFEXITED(_ status: Int32) -> Bool {
++    return (status & ~0xff) == 0
++}
++
++private func WIFSIGNALED(_ status: Int32) -> Bool {
++    return ((status >> 8) & 0xff) != 0
++}
++
++private func WEXITSTATUS(_ status: Int32) -> Int32 {
++    return status & 0xff
++}
++
++private func WTERMSIG(_ status: Int32) -> Int32 {
++    return (status >> 8) & 0xff
++}
++#else
+ private func WIFEXITED(_ status: Int32) -> Bool {
+     return _WSTATUS(status) == 0
+ }
+@@ -1345,6 +1369,7 @@ private func WEXITSTATUS(_ status: Int32) -> Int32 {
+ private func WTERMSIG(_ status: Int32) -> Int32 {
+     return status & 0x7f
+ }
++#endif
+ 
+ /// Open the given pipe.
+ private func open(pipe: inout [Int32]) throws {
 diff --git a/Sources/TSCBasic/WritableByteStream.swift b/Sources/TSCBasic/WritableByteStream.swift
 index c47ae93..247cb2f 100644
 --- a/Sources/TSCBasic/WritableByteStream.swift

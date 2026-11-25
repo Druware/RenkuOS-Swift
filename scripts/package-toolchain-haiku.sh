@@ -5,22 +5,26 @@
 # swift-6.4.3-aarch64-unknown-haiku/, laid out as the toolchain is installed (relocatable: every
 # tool finds the rest through its own path), with only what compiling, linking and running Swift
 # and C/C++ on RenkuOS needs:
-#   bin/          the Swift tools ($swift_bin) and clang, clang++, clang-cpp, ld.lld and the LLVM
-#                 binutils ($llvm_bin_keep), symlinks kept as symlinks;
+#   bin/          the Swift tools ($swift_bin, with SwiftPM's swift-package and its swift-build,
+#                 swift-test, swift-run and swift-sdk names) and clang, clang++, clang-cpp, ld.lld
+#                 and the LLVM binutils ($llvm_bin_keep), symlinks kept as symlinks;
 #   lib/swift/    the SDK (lib/swift/haiku: stdlib, Dispatch, Foundation, swiftrt.o, the Cxx and
 #                 CxxStdlib overlays with their static libswiftCxx.a and libswiftCxxStdlib.a), the
 #                 C module maps and shims, apinotes/ and swiftToCxx/ for C++ interop, the host
-#                 plugins and swift-syntax libraries (lib/swift/host);
+#                 plugins and swift-syntax libraries (lib/swift/host), SwiftPM's manifest and
+#                 plugin libraries (lib/swift/pm), XCTest (lib/swift/haiku);
 #   lib/clang/21  clang's resource dir (lib/swift/clang points at it);
 #   lib/haiku-emutls-once.o  for user C++ that uses std::call_once (see haiku-emutls-once.cpp);
+#   lib/libIndexStore.so*  swift test's test discovery reads the index store through it;
 #   include/swift <swift/bridging> (C++ annotations for Swift) and its module maps, with
 #                 include/module.modulemap; swiftc does not search include/ itself (the recipe
 #                 links include/swift into the system headers);
-#   share/        features.json, compatibility symbols, the diagnostics' educational notes.
+#   share/        features.json, compatibility symbols, the diagnostics' educational notes, and
+#                 share/pm (SwiftPM's config.json and Swift Build's resources).
 # Left out, needed only to rebuild the compiler or to build tools against LLVM: LLVM's and Clang's
 # static .a libraries, lib/cmake, the rest of include/ (LLVM and Clang headers), local/include,
-# the shared libLTO, libclang, libclang-cpp, libRemarks, libIndexStore, libCASPluginTest and
-# libswiftDemangle (nothing packaged NEEDs them), llvm-config and llvm-tblgen, the non-Haiku linker
+# the shared libLTO, libclang, libclang-cpp, libRemarks, libCASPluginTest and libswiftDemangle
+# (nothing packaged NEEDs them), llvm-config and llvm-tblgen, the non-Haiku linker
 # and driver names (lld-link, ld64.lld, wasm-ld, clang-cl, clang-cache), and the SDK's macOS
 # FoundationMacros plugin (host/plugins/FoundationMacros, for cross builds on the Mac).
 # Every ELF file is stripped with llvm-strip --strip-debug: the symbol tables stay (dynamic symbols,
@@ -32,8 +36,8 @@
 # Prints the uncompressed and compressed sizes and the SHA-256 (the recipe's CHECKSUM_SHA256).
 # shortcut: a binary package of a toolchain cross-built on a Mac, as the user chose; replace with
 # a recipe that builds the toolchain natively on RenkuOS once the toolchain can build itself.
-# Needs: scripts/build-swift-driver-haiku.sh done (the whole toolchain installed), build/host-llvm
-# (llvm-readelf, llvm-strip), xz, about 2 GiB free.
+# Needs: scripts/build-swift-driver-haiku.sh, build-xctest-haiku.sh and build-swiftpm-haiku.sh done
+# (the whole toolchain installed), build/host-llvm (llvm-readelf, llvm-strip), xz, about 2 GiB free.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 prefix=$root/build/haiku-arm64-toolchain/usr
@@ -44,7 +48,8 @@ llvm_bin=$root/build/host-llvm/bin
 
 swift_bin="swift-frontend swift-driver swift swiftc swift-legacy-driver swiftc-legacy-driver
 	swift-api-digester swift-autolink-extract swift-cache-tool swift-demangle swift-help
-	swift-plugin-server swift-symbolgraph-extract swift-synthesize-interface"
+	swift-plugin-server swift-symbolgraph-extract swift-synthesize-interface
+	swift-package swift-build swift-test swift-run swift-sdk"
 llvm_bin_keep="clang-21 clang clang++ clang-cpp lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objcopy
 	llvm-strip llvm-objdump llvm-readobj llvm-readelf"
 # NEEDED libraries the system provides, by package: haiku (libroot, libbsd, libnetwork),
@@ -62,7 +67,7 @@ mkdir -p "$stage/bin" "$stage/lib" "$stage/include"
 # cp -RP copies the symlinks (swiftc -> swift-driver, clang++ -> clang, ...) as symlinks, and
 # fails on a missing name.
 (cd "$prefix/bin" && cp -RP $swift_bin $llvm_bin_keep "$stage/bin/")
-(cd "$prefix/lib" && cp -RP swift clang haiku-emutls-once.o "$stage/lib/")
+(cd "$prefix/lib" && cp -RP swift clang haiku-emutls-once.o libIndexStore.so libIndexStore.so.21.1 "$stage/lib/")
 (cd "$prefix/include" && cp -RP swift module.modulemap "$stage/include/")
 cp -RP "$prefix/share" "$stage/"
 rm -rf "$stage/lib/swift/host/plugins/FoundationMacros"

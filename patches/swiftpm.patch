@@ -12,7 +12,7 @@ index b8ad51fe..a92325ef 100644
                  #else
                  action.__sigaction_handler = unsafeBitCast(
 diff --git a/Sources/Basics/Concurrency/AsyncProcess.swift b/Sources/Basics/Concurrency/AsyncProcess.swift
-index cf824adb..cdc73154 100644
+index cf824adb..362c7e2d 100644
 --- a/Sources/Basics/Concurrency/AsyncProcess.swift
 +++ b/Sources/Basics/Concurrency/AsyncProcess.swift
 @@ -561,7 +561,7 @@ package final class AsyncProcess {
@@ -46,6 +46,39 @@ index cf824adb..cdc73154 100644
          var fileActions: posix_spawn_file_actions_t? = nil
          #else
          var fileActions = posix_spawn_file_actions_t()
+@@ -1226,6 +1232,24 @@ private typealias swiftpm_posix_spawn_file_actions_t = posix_spawn_file_actions_
+ private typealias swiftpm_posix_spawn_file_actions_t = posix_spawn_file_actions_t
+ #endif
+ 
++#if os(Haiku)
++// Haiku's <sys/wait.h> puts the exit code in the low byte and the signal in the next one.
++private func WIFEXITED(_ status: Int32) -> Bool {
++    (status & ~0xFF) == 0
++}
++
++private func WIFSIGNALED(_ status: Int32) -> Bool {
++    ((status >> 8) & 0xFF) != 0
++}
++
++private func WEXITSTATUS(_ status: Int32) -> Int32 {
++    status & 0xFF
++}
++
++private func WTERMSIG(_ status: Int32) -> Int32 {
++    (status >> 8) & 0xFF
++}
++#else
+ private func WIFEXITED(_ status: Int32) -> Bool {
+     _WSTATUS(status) == 0
+ }
+@@ -1245,6 +1269,7 @@ private func WEXITSTATUS(_ status: Int32) -> Int32 {
+ private func WTERMSIG(_ status: Int32) -> Int32 {
+     status & 0x7F
+ }
++#endif
+ 
+ /// Open the given pipe.
+ private func open(pipe buffer: inout [Int32]) throws {
 diff --git a/Sources/Basics/DispatchTimeInterval+Extensions.swift b/Sources/Basics/DispatchTimeInterval+Extensions.swift
 index 4c74b3bc..4387d501 100644
 --- a/Sources/Basics/DispatchTimeInterval+Extensions.swift
@@ -118,6 +151,73 @@ index 19d3cffb..52f04a93 100644
  #else
  #warning("Platform-specific implementation missing: value for EXIT_NO_TESTS_FOUND unavailable")
      return 2 // We're assuming that EXIT_SUCCESS = 0 and EXIT_FAILURE = 1.
+diff --git a/Sources/Commands/Utilities/TestingSupport.swift b/Sources/Commands/Utilities/TestingSupport.swift
+index 6132b8b7..403ba5b5 100644
+--- a/Sources/Commands/Utilities/TestingSupport.swift
++++ b/Sources/Commands/Utilities/TestingSupport.swift
+@@ -405,6 +405,12 @@ func safeExec(path: String, args: [String], observabilityScope: ObservabilitySco
+         if i == SIGKILL || i == SIGSTOP {
+             continue
+         }
++        #if os(Haiku)
++        // Haiku's SIGKILLTHR cannot be caught either, and the numbers above SIGRTMAX are reserved.
++        if i == SIGKILLTHR || i > __signal_get_sigrtmax() {
++            continue
++        }
++        #endif
+         let prior = signal(i, SIG_DFL)
+         if unsafeBitCast(prior, to: OpaquePointer?.self) == unsafeBitCast(SIG_ERR, to: OpaquePointer?.self) {
+             let err = String(cString: strerror(errno))
+@@ -446,7 +452,11 @@ func safeExec(path: String, args: [String], observabilityScope: ObservabilitySco
+     // exec path (ENOENT, EACCES, ...) should not return to SwiftPM with a
+     // corrupted signal table.
+     do {
++        #if os(Haiku)
++        try spawnAndExit(path: path, args: args)
++        #else
+         try exec(path: path, args: args)
++        #endif
+     } catch {
+         observabilityScope.emit(
+             error: "safeExec: exec(\(path)) failed after mutating process state; aborting: \(error)"
+@@ -458,6 +468,37 @@ func safeExec(path: String, args: [String], observabilityScope: ObservabilitySco
+     #endif
+ }
+ 
++#if os(Haiku)
++/// Runs `path` with `args` in a child that inherits this process's descriptors, environment and
++/// signal state, waits for it, and ends this process the way the child ended.
++///
++/// shortcut: Haiku's exec() works only on a team's main thread (exec_team() in the kernel), and
++/// libdispatch parks that thread, so safeExec spawns instead of replacing this process; drop this
++/// once the kernel can exec from any thread.
++private func spawnAndExit(path: String, args: [String]) throws -> Never {
++    let argv = args.map { strdup($0) } + [nil]
++    var pid = pid_t()
++    let rv = posix_spawn(&pid, path, nil, nil, argv, environ)
++    guard rv == 0 else {
++        throw StringError("posix_spawn failed: \(String(cString: strerror(rv)))")
++    }
++    var status: Int32 = 0
++    while waitpid(pid, &status, 0) == -1 {
++        guard errno == EINTR else {
++            throw StringError("waitpid failed: \(String(cString: strerror(errno)))")
++        }
++    }
++    // Haiku's <sys/wait.h>: the exit code is the low byte and the signal the next one.
++    let signo = (status >> 8) & 0xFF
++    if signo != 0 {
++        signal(signo, SIG_DFL)
++        kill(getpid(), signo)
++        _exit(128 + signo)
++    }
++    _exit(status & 0xFF)
++}
++#endif
++
+ struct DebugTestRunner {
+     private let target: DebuggableTestSession
+     private let buildParameters: BuildParameters
 diff --git a/Sources/CoreCommands/Options.swift b/Sources/CoreCommands/Options.swift
 index 97ac8828..65f48704 100644
 --- a/Sources/CoreCommands/Options.swift
@@ -160,6 +260,25 @@ index 409c9f34..38a62964 100644
              swiftCommandState.observabilityScope.emit(
                  .deprecatedBuildSystem(buildSystem: globalOptions.build._buildSystem)
              )
+diff --git a/Sources/PackageModel/SwiftSDKs/SwiftSDK.swift b/Sources/PackageModel/SwiftSDKs/SwiftSDK.swift
+index ac64479d..6cfd1a85 100644
+--- a/Sources/PackageModel/SwiftSDKs/SwiftSDK.swift
++++ b/Sources/PackageModel/SwiftSDKs/SwiftSDK.swift
+@@ -524,6 +524,14 @@ public struct SwiftSDK: Equatable {
+     private static func hostBinDir(
+         fileSystem: FileSystem
+     ) throws -> Basics.AbsolutePath {
++        #if os(Haiku)
++        // The swift_lang_bin package links the commands into /boot/system/bin, and a shell starts them with
++        // a bare argv[0]: find the executable through PATH and its symlinks, as swift-driver does, so that
++        // the toolchain's clang and lib/swift/pm next to it are found.
++        if let executable = AsyncProcess.findExecutable(CommandLine.arguments[0]) {
++            return try Basics.resolveSymlinks(executable).parentDirectory
++        }
++        #endif
+         guard let cwd = fileSystem.currentWorkingDirectory else {
+             return try AbsolutePath(validating: CommandLine.arguments[0]).parentDirectory
+         }
 diff --git a/Sources/PackageModel/Toolchain.swift b/Sources/PackageModel/Toolchain.swift
 index 93d19bf5..546f6492 100644
 --- a/Sources/PackageModel/Toolchain.swift
@@ -187,6 +306,25 @@ index d714e975..901ab386 100644
          } else if self.triple.isNoneOS() {
              return .custom(name: self.triple.osNameUnversioned, oldestSupportedVersion: .unknown)
          } else if self.triple.isLinux() {
+diff --git a/Sources/SPMBuildCore/BuildSystem/BuildSystem.swift b/Sources/SPMBuildCore/BuildSystem/BuildSystem.swift
+index d683063e..1d5e44c8 100644
+--- a/Sources/SPMBuildCore/BuildSystem/BuildSystem.swift
++++ b/Sources/SPMBuildCore/BuildSystem/BuildSystem.swift
+@@ -278,8 +278,14 @@ public struct BuildSystemProvider {
+ 
+         public var defaultValueDescription: String {
+             switch self {
++                #if os(Haiku)
++                // Haiku defaults to native (BuildOptions.defaultBuildSystem).
++                case .native: "Native Build System (default)"
++                case .swiftbuild: "Swift Build build engine (no Haiku platform)"
++                #else
+                 case .native: "Native Build System (deprecated)"
+                 case .swiftbuild: "Swift Build build engine (default)"
++                #endif
+                 case .xcode: "Xcode build system integration (deprecated)"
+             }
+         }
 diff --git a/Sources/swift-package-manager/CMakeLists.txt b/Sources/swift-package-manager/CMakeLists.txt
 new file mode 100644
 index 00000000..70b336f5
