@@ -241,6 +241,17 @@ Dropped relative to the cross build, per the header: sysroot, target and linker 
 - **Speed, best of 5:** a C TLS read in a library takes 13.4 ns instead of 21.9 to 23.6 ns (a plain call is 2.1 ns, `pthread_getspecific` 3.5 ns). A `@TaskLocal` read takes 15.0 ns instead of 24.0 ns. Task hops and Dispatch async show no measurable difference, because their cost is cross-CPU wake-ups.
 - **Mixing:** a C or C++ TLS variable shared across a library boundary must be built the same way on both sides; otherwise the link fails, or `runtime_loader` refuses the image. Nothing is read wrongly in silence. Swift-only programs run with either SDK's libraries, because they share no TLS variable with the runtime.
 
+### SwiftPM and XCTest (ed5635a, e9e378a, 4a598a9)
+
+- **What:** following `notes/07-swiftpm-plan.md` phase A, the toolchain now has the Swift Package Manager: `swift-package` with `swift-build`, `swift-test`, `swift-run` and `swift-sdk`, built by `scripts/build-swiftpm-haiku.sh`, with Haiku patches for swift-system, swift-certificates, swift-crypto, swift-build, swiftpm and TSC. It also has swift-corelibs-xctest, built by `scripts/build-xctest-haiku.sh` with no patch. SwiftPM uses its native build system on Haiku, because Swift Build has no Haiku platform.
+- **Results on RenkuOS-swift-test:** `tests/xctest` passes 5/5 against both SDKs. `tests/swiftpm` passes 8/8 against the build tree: init/build/run, `swift test` with XCTest passing and failing, a local path dependency, a C target, an incremental rebuild, a release build and a macro package, all offline. Against the installed package it passed 7/8 in the full run and the macro case 3/3 on rerun. native-swift (15/15) and native-clang (6/6) still pass.
+- **Package:** tarball 228,745,056 bytes (sha256 `19786d9f…2ebe44`); hpkg 368,308,863 bytes (sha256 `475a09c6…0985`), built on RenkuOS-swift-test, so it requires haiku `_1146_dirty` or later. The previous pair is kept as `build/*.bak-pre-swiftpm`. The recipe is RenkuOSPorts-swift 52e0a2768.
+- **Found along the way:** TSC and swiftpm decoded `wait()` status with Linux's layout, so failures looked like "signal 1" and git's exit 128 looked like success. That is fixed in the patches.
+- **Open:**
+  - Intermittent crash: once in about 8 macro builds, llbuild's thread crashed at thread exit in `_libdispatch_tsd_cleanup` ("premature thread exit while a dispatch queue is running"). The suspect is that the emutls key destructor runs before libdispatch's TSD destructor. Not fixed yet.
+  - `exec()` is allowed only from a team's main thread (`exec_team()`), so `swift run` spawns instead of exec'ing. This is a RenkuOS kernel limitation, and POSIX allows exec from any thread.
+  - swift-testing and the swiftbuild build system are not ported.
+
 ## 9. Next steps (not started)
 
 1. You decide on merging, pushing and deploying (section 6).
