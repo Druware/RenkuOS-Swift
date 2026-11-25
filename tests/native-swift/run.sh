@@ -14,7 +14,9 @@
 #            imports it and links it;
 #   b-O, d-O b and d built with -O;
 #   f-j4     f with -j4: the driver runs the per-file frontend jobs in parallel;
-#   macro    the stdlib macro @DebugDescription (swift-syntax and the SwiftMacros plugin).
+#   macro    the stdlib macro @DebugDescription (swift-syntax and the SwiftMacros plugin);
+#   predicate  Foundation's #Predicate and #Expression (the FoundationMacros plugin of
+#            scripts/build-foundation-macros-haiku.sh), with the plugin load and expansions shown.
 # Every compile is single-job (the VM is shared) except f-j4's, and timed. Prints each case's
 # commands, swiftc -v output (jobs and link line) and exit status; exits 0 only if every case
 # exits 0.
@@ -28,7 +30,7 @@ ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 prefix=$root/build/haiku-arm64-toolchain/usr
 out=$root/build/native-swift-tests
 remote=/boot/home/native-swift-tests
-cases=${*:-"version a b b-O c d d-O e f f-j4 macro"}
+cases=${*:-"version a b b-O c d d-O e f f-j4 macro predicate"}
 
 [ -x "$prefix/bin/swift-frontend" ] ||
 	{ echo "no $prefix/bin/swift-frontend: run scripts/build-swift-compiler-haiku.sh" >&2; exit 1; }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs on the RenkuOS VM, in the scratch directory tests/native-swift/run.sh copies here: one case
-# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro>), with the cross-built toolchain in
+# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro|predicate>), with the cross-built toolchain in
 # ./toolchain and only the VM's own headers and libraries besides it. swiftc is the legacy C++
 # driver (there is no swift-driver yet, so it warns about that), with -v so its jobs and the link
 # line are printed.
@@ -104,6 +104,21 @@ macro)
 	compile macro.swift -o macro
 	"$readelf" -S macro | grep -F .lldbsummaries
 	run ./macro
+	grep -qx PASS run.out
+	;;
+predicate)
+	# Foundation's macros, expanded on RenkuOS by lib/swift/host/plugins/libFoundationMacros.so:
+	# -Rmacro-loading reports where the compiler loaded FoundationMacros from, and
+	# -dump-macro-expansions prints what #Predicate and #Expression expanded to.
+	status=0
+	compile -Xfrontend -Rmacro-loading -Xfrontend -dump-macro-expansions predicate.swift -o predicate \
+		> expand.out 2>&1 || status=$?
+	cat expand.out
+	[ "$status" -eq 0 ]
+	grep -F "loaded macro implementation module 'FoundationMacros'" expand.out
+	grep -F -e 'FoundationEssentials.Predicate<Package>({' -e 'FoundationEssentials.Expression<Package, Int>({' \
+		expand.out
+	run ./predicate
 	grep -qx PASS run.out
 	;;
 *)
