@@ -24,11 +24,14 @@
 # Usage: selfhost-stdlib-on-renkuos.sh [step...]; BUILD_STEPS="..." picks build substeps
 # (dispatch_configure dispatch_c stdlib_configure stdlib_build stdlib_install overlay manifest).
 # Needs: build/haiku-arm64-toolchain (build-toolchain-all.sh), the VM up
-# (RenkuOS-on-Parallels/build-vm), about 15 GiB free there. Uses -j8 (the VM has 8 vCPUs).
-# Known hang (RenkuOS bug, not fixed here): swift-driver's forked child sometimes blocks in
-# mutex_lock("heap mutex") before exec; the overlay's "-j 8 -num-threads 8" compile hung in 5
-# of 10 runs, "-j 1" in none. The build step then waits forever: kill the swiftc team with 1-3
-# threads on the VM (ps -a; the driver has more) and rerun with BUILD_STEPS="overlay manifest".
+# (RenkuOS-on-Parallels/build-vm), about 15 GiB free there. Uses -j8 (RenkuOS-build has 8
+# vCPUs; VM=<name> runs it on another VM, still at -j8).
+# Known hang (RenkuOS libroot bug, fixed by fix/vfork-heap-safe): vfork() copied a heap or env
+# lock that another thread held into the child, so swift-driver's forked child sometimes blocked
+# in mutex_lock("heap mutex") before exec; the overlay's "-j 8 -num-threads 8" compile hung in 5
+# of 10 runs, "-j 1" in none. On an OS built without that fix the build step then waits forever:
+# kill the swiftc team with 1-3 threads on the VM (ps -a; the driver has more) and rerun with
+# BUILD_STEPS="overlay manifest".
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
