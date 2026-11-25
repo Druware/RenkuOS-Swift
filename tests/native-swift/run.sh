@@ -11,9 +11,13 @@
 #   d        async/await: a TaskGroup that runs on more than one thread, an actor;
 #   e        import Foundation: JSONEncoder, FileManager, Date().formatted();
 #   f        a two-file module built with -emit-library into lib/libGreeter.so, and a program that
-#            imports it and links it.
-# Every compile is single-job (the VM is shared) and timed. Prints each case's commands, swiftc -v
-# output (jobs and link line) and exit status; exits 0 only if every case exits 0.
+#            imports it and links it;
+#   b-O, d-O b and d built with -O;
+#   f-j4     f with -j4: the driver runs the per-file frontend jobs in parallel;
+#   macro    the stdlib macro @DebugDescription (swift-syntax and the SwiftMacros plugin).
+# Every compile is single-job (the VM is shared) except f-j4's, and timed. Prints each case's
+# commands, swiftc -v output (jobs and link line) and exit status; exits 0 only if every case
+# exits 0.
 # Usage: run.sh [case...] (default: all of them).
 # Needs: scripts/build-swift-compiler-haiku.sh done, and the VM up (RenkuOS-on-Parallels/build-vm).
 # Leaves nothing on the VM.
@@ -24,7 +28,7 @@ ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 prefix=$root/build/haiku-arm64-toolchain/usr
 out=$root/build/native-swift-tests
 remote=/boot/home/native-swift-tests
-cases=${*:-"version a b c d e f"}
+cases=${*:-"version a b b-O c d d-O e f f-j4 macro"}
 
 [ -x "$prefix/bin/swift-frontend" ] ||
 	{ echo "no $prefix/bin/swift-frontend: run scripts/build-swift-compiler-haiku.sh" >&2; exit 1; }

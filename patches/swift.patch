@@ -265,44 +265,19 @@ index bd9e6218..bf5de89d 100644
      set_property(TARGET ${name}
        APPEND PROPERTY INSTALL_RPATH "$ORIGIN/..")
    endif()
-diff --git a/lib/SILOptimizer/PassManager/PassManager.cpp b/lib/SILOptimizer/PassManager/PassManager.cpp
-index bf420544..ae89dc49 100644
---- a/lib/SILOptimizer/PassManager/PassManager.cpp
-+++ b/lib/SILOptimizer/PassManager/PassManager.cpp
-@@ -41,9 +41,10 @@
- #include "llvm/Support/ManagedStatic.h"
- #include <fstream>
- 
--#ifndef SWIFT_ENABLE_SWIFT_IN_SWIFT
--#error "Building the compiler without Swift sources is not supported anymore"
--#endif
-+// shortcut: upstream stops C++-only builds here with #error, because the SIL
-+// passes written in Swift are then skipped. The first RenkuOS compiler is built
-+// that way (stage 1, -Onone only). Restore the #error once SwiftCompilerSources
-+// builds for Haiku.
- 
- using namespace swift;
- 
-diff --git a/lib/Sema/TypeCheckExpr.cpp b/lib/Sema/TypeCheckExpr.cpp
-index 184267a2..75fe829a 100644
---- a/lib/Sema/TypeCheckExpr.cpp
-+++ b/lib/Sema/TypeCheckExpr.cpp
-@@ -721,6 +721,15 @@ static Expr *synthesizeCallerSideDefault(const ParamDecl *param,
-           return callerSideMacroExpansionExpr;
-         }
-     }
-+#if !SWIFT_BUILD_SWIFT_SYNTAX
-+    // Without swift-syntax the parser turns #isolation into this expression.
-+    for (auto item : topLevelItems)
-+      if (auto *expr = item.dyn_cast<Expr *>())
-+        if (auto *isolationExpr = dyn_cast<CurrentContextIsolationExpr>(expr)) {
-+          isolationExpr->setImplicit();
-+          return isolationExpr;
-+        }
-+#endif
-     llvm_unreachable("default argument source file missing caller side macro "
-                      "expansion expression");
-   }
+diff --git a/lib/Macros/Sources/SwiftMacros/DebugDescriptionMacro.swift b/lib/Macros/Sources/SwiftMacros/DebugDescriptionMacro.swift
+index f19a6e4c..07549de1 100644
+--- a/lib/Macros/Sources/SwiftMacros/DebugDescriptionMacro.swift
++++ b/lib/Macros/Sources/SwiftMacros/DebugDescriptionMacro.swift
+@@ -255,7 +255,7 @@ extension _DebugDescriptionPropertyMacro: PeerMacro {
+     let (encodedValue, encodedType) = encodeTypeSummaryRecord(typeIdentifier, summaryString)
+     let decl: DeclSyntax = """
+         #if !os(Windows)
+-        #if os(Linux)
++        #if os(Linux) || os(Haiku)
+         @section(".lldbsummaries")
+         #else
+         @section("__TEXT,__lldbsummaries")
 diff --git a/lib/SwiftSyntax/CMakeLists.txt b/lib/SwiftSyntax/CMakeLists.txt
 index 7d2d983f..0ca72a5b 100644
 --- a/lib/SwiftSyntax/CMakeLists.txt
@@ -823,6 +798,24 @@ index b379fac5..5a719285 100644
 +}
 +
  #endif
+diff --git a/stdlib/public/SwiftShims/swift/shims/LibcOverlayShims.h b/stdlib/public/SwiftShims/swift/shims/LibcOverlayShims.h
+index f4ef162b..b40172e4 100644
+--- a/stdlib/public/SwiftShims/swift/shims/LibcOverlayShims.h
++++ b/stdlib/public/SwiftShims/swift/shims/LibcOverlayShims.h
+@@ -91,7 +91,13 @@ static inline sem_t *_stdlib_sem_open4(const char *name, int oflag,
+ // I/O control <ioctl.h>
+ #if !defined(_WIN32) || defined(__CYGWIN__)
+ static inline int _swift_stdlib_ioctl(int fd, unsigned long int request, int value) {
++#if defined(__HAIKU__)
++  // Haiku's ioctl is a C macro or, in C++, an inline function, both around
++  // __ioctl, which takes the argument as a pointer.
++  return __ioctl(fd, request, (void *)(long)value, 0);
++#else
+   return ioctl(fd, request, value);
++#endif
+ }
+ 
+ static inline int _swift_stdlib_ioctlPtr(int fd, unsigned long int request, void* ptr) {
 diff --git a/stdlib/public/Synchronization/CMakeLists.txt b/stdlib/public/Synchronization/CMakeLists.txt
 index 69754b9f..8e1e4c5a 100644
 --- a/stdlib/public/Synchronization/CMakeLists.txt

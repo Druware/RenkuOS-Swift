@@ -1,8 +1,9 @@
 #!/bin/sh
 # Runs on the RenkuOS VM, in the scratch directory tests/native-swift/run.sh copies here: one case
-# per call (cases.sh <version|a|b|c|d|e|f>), with the cross-built toolchain in ./toolchain and only
-# the VM's own headers and libraries besides it. swiftc is the legacy C++ driver (there is no
-# swift-driver yet, so it warns about that), with -v so its jobs and the link line are printed.
+# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro>), with the cross-built toolchain in
+# ./toolchain and only the VM's own headers and libraries besides it. swiftc is the legacy C++
+# driver (there is no swift-driver yet, so it warns about that), with -v so its jobs and the link
+# line are printed.
 # Prints every command before it runs, and each compile's wall time; exits non-zero on the first
 # failure. Every program is run under timeout -s KILL, since a crashed team waits in debug_server.
 set -eu
@@ -47,6 +48,11 @@ b)
 	run ./smoke alpha
 	grep -qx PASS run.out
 	;;
+b-O)
+	compile -O smoke.swift -o smoke-O
+	run ./smoke-O alpha
+	grep -qx PASS run.out
+	;;
 c)
 	compile dispatch.swift -o dispatch
 	run ./dispatch
@@ -55,6 +61,11 @@ c)
 d)
 	compile async.swift -o async
 	run ./async
+	grep -qx PASS run.out
+	;;
+d-O)
+	compile -O async.swift -o async-O
+	run ./async-O
 	grep -qx PASS run.out
 	;;
 e)
@@ -66,12 +77,33 @@ f)
 	# A library module from two files, then a program that imports it and links the .so, which
 	# runtime_loader finds in %A/lib.
 	mkdir -p lib
+	# The legacy driver writes the module beside -o (lib/) unless told where.
 	compile -emit-library -emit-module -module-name Greeter -parse-as-library \
+		-emit-module-path Greeter.swiftmodule \
 		greeter/Greeter.swift greeter/Names.swift -o lib/libGreeter.so
 	ls -l lib/libGreeter.so Greeter.swiftmodule
 	compile main.swift -I . -L lib -lGreeter -o greet
 	"$readelf" -d greet | grep -E 'NEEDED|RUNPATH'
 	run ./greet
+	grep -qx PASS run.out
+	;;
+f-j4)
+	# As f with -j4: the driver's Unix TaskQueue runs the per-file frontend jobs in parallel.
+	# Built in j4/, so that the program finds this libGreeter.so in its %A/lib.
+	mkdir -p j4/lib
+	compile -j4 -emit-library -emit-module -module-name Greeter -parse-as-library \
+		-emit-module-path j4/Greeter.swiftmodule \
+		greeter/Greeter.swift greeter/Names.swift -o j4/lib/libGreeter.so
+	compile -j4 main.swift -I j4 -L j4/lib -lGreeter -o j4/greet
+	run ./j4/greet
+	grep -qx PASS run.out
+	;;
+macro)
+	# The stdlib's @DebugDescription, expanded by the SwiftMacros plugin from
+	# lib/swift/host/plugins, which the compiler loads on RenkuOS.
+	compile macro.swift -o macro
+	"$readelf" -S macro | grep -F .lldbsummaries
+	run ./macro
 	grep -qx PASS run.out
 	;;
 *)
