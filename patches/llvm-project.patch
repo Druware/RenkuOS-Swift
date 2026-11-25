@@ -87,3 +87,17 @@ index f183f49f17f..4a7f8fa17f6 100644
    }
  
    /// True if the target uses TLSDESC by default.
+diff --git a/llvm/lib/Support/Threading.cpp b/llvm/lib/Support/Threading.cpp
+index 693de0e6400..516345e1d45 100644
+--- a/llvm/lib/Support/Threading.cpp
++++ b/llvm/lib/Support/Threading.cpp
+@@ -86,6 +86,9 @@ const std::optional<unsigned> llvm::thread::DefaultStackSize = 8 * 1024 * 1024;
+   // This limit is easily reached when doing link-time thinLTO. AIX library
+   // developers have used 4MB, so we'll do the same.
+ const std::optional<unsigned> llvm::thread::DefaultStackSize = 4 * 1024 * 1024;
++#elif defined(__HAIKU__)
++  // Haiku's default thread stack is only 256KB; request 8MB as on Darwin.
++const std::optional<unsigned> llvm::thread::DefaultStackSize = 8 * 1024 * 1024;
+ #else
+ const std::optional<unsigned> llvm::thread::DefaultStackSize;
+ #endif
