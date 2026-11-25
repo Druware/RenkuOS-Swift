@@ -64,9 +64,9 @@ Each is a `shortcut:` comment in the source. "Removed by" is what the comment it
 
 | Where | Limitation | Removed by |
 |---|---|---|
-| `scripts/haiku-arm64-flags.sh`, `patches/llvm-project.patch` | `runtime_loader` rejects `R_AARCH64_TLSDESC`, so C, C++ and Swift (through `-Xcc`) use emulated TLS | branch `arm64/loader-tlsdesc` deployed |
+| `scripts/haiku-arm64-flags.sh`, `patches/llvm-project.patch` | `runtime_loader` rejects `R_AARCH64_TLSDESC`, so C, C++ and Swift (through `-Xcc`) use emulated TLS | branch `arm64/loader-tlsdesc` deployed; `HAIKU_TLS=native` already builds an SDK without it for the test VM (section 8) |
 | same, `patches/llvm-project.patch` | `runtime_loader` rejects lld's four PT_LOADs; `--no-rosegment -z norelro` is used | the same branch (commit "accept lld's default segment layout") |
-| `scripts/haiku-emutls-once.cpp`, `patches/swift-foundation-icu.patch` | `std::call_once` breaks under emulated TLS (libstdc++ has native `__once_call`); a helper object and `pthread_once` stand in | going native TLS |
+| `scripts/haiku-emutls-once.cpp`, `patches/swift-foundation-icu.patch` | `std::call_once` breaks under emulated TLS (libstdc++ has native `__once_call`); a helper object and `pthread_once` stand in | going native TLS; the `HAIKU_TLS=native` SDK already leaves the ICU stand-in out |
 | `scripts/swiftc-haiku.sh`, `build-stdlib-haiku.sh` | Xcode's compiler imports `_Concurrency` and injects `glibc.modulemap` only for other OSes; done by flag and a VFS overlay; swift-autolink-extract, `ar` and `swiftrt.o` are symlinked into place | a host compiler built from `swift/` with Haiku support (the native one has it) |
 | `scripts/build-libdispatch-haiku.sh`, selfhost script | clang's Haiku driver adds GCC's builtin headers whose `stdatomic.h` rejects `_Atomic` pointers; wrapper header | a clang driver fix (`Haiku.cpp`) |
 | `scripts/build-libdispatch-haiku.sh` | CMake's Swift compiler check is skipped on a fresh tree | none needed after the first pass |
@@ -124,6 +124,7 @@ Source: commit ab41d00 (`tests/dispatch-perf`) and the raw output in `build/disp
 - **Two adjacent bugs found during that work are fixed** on `fix/posix-spawn-eintr` and `fix/fork-env-lock` (section 4). Two minor hazards the fix agents found are not fixed:
   - When exec fails, `spawn_using_fork` reaps the child only with `waitpid(..., WNOHANG)`, so a child that has not exited yet is left as a zombie.
   - `fork()` called from a signal handler can deadlock if the interrupted thread holds the env lock. The heap locks already carried this risk.
+- **A TLSDESC read costs about 11 ns more than a plain call** in the native-TLS SDK (section 8), which suggests the loader branch resolves every TLSDESC dynamically, even for libraries loaded at startup. A static-offset resolver would recover most of the rest. Not checked in the loader source.
 - **`dispatch_group` is slow** (`group_notify` about 210 to 230 us, `group_wait` about 18 us in the QEMU runs), bounded by the wake-up costs above.
 - **No native-build recipe yet.** The package is a Mac-built binary; a recipe that builds the toolchain on RenkuOS is for later and depends on the self-host work.
 - Dispatch signal sources do not fire (no signalfd); address waiters use hashed condition variables (ledger above).
@@ -228,8 +229,16 @@ Dropped relative to the cross build, per the header: sysroot, target and linker 
   - at `idle_poll` 50, `group_notify` 32295 ns/op and `sem_pingpong` 3804 ns/op, in line with the earlier runs; `idle_poll` was set back to 0 afterwards.
 - **Not verified:** booting the ISO itself; rare intermittent failures, since each runner ran once; the regression tests on the old build in this round (their before and after results are the QEMU ones in section 4).
 
+### Native-TLS SDK (db11b81)
+
+- **What:** `HAIKU_TLS=native` builds the stdlib, libdispatch, swift-foundation and corelibs-foundation with native TLS (`-fno-emulated-tls`) and lld's default layout, into `build/<tree>-nativetls` and `build/haiku-arm64-nativetls-sdk`. The test runners take the same switch. The default build, the tarball and the hpkg are unchanged. The toolchain, package and self-host scripts refuse the switch.
+- **Evidence:** the native libraries have no `__emutls` symbols. libswiftCore, `_Concurrency`, Observation and libdispatch have `R_AARCH64_TLSDESC` relocations and a PT_TLS segment; FoundationICU has TLSDESC relocations to libstdc++'s `__once_call`. Every library has four PT_LOADs and GNU_RELRO. To check: `build/host-llvm/bin/llvm-readelf -r -l` on `build/haiku-arm64-nativetls-sdk/usr/lib/swift/haiku/*.so`.
+- **Results on RenkuOS-swift-test (f247851bc6), each suite once:** tls-probe 4/4, swift-hello 5/5, dispatch 15/15 (haiku_stress included), concurrency 5/5, foundation 8/8, corelibs-foundation 6/6.
+- **Speed, best of 5:** a C TLS read in a library takes 13.4 ns instead of 21.9 to 23.6 ns (a plain call is 2.1 ns, `pthread_getspecific` 3.5 ns). A `@TaskLocal` read takes 15.0 ns instead of 24.0 ns. Task hops and Dispatch async show no measurable difference, because their cost is cross-CPU wake-ups.
+- **Mixing:** a C or C++ TLS variable shared across a library boundary must be built the same way on both sides; otherwise the link fails, or `runtime_loader` refuses the image. Nothing is read wrongly in silence. Swift-only programs run with either SDK's libraries, because they share no TLS variable with the runtime.
+
 ## 9. Next steps (not started)
 
 1. You decide on merging, pushing and deploying (section 6).
-2. Optionally, a native-TLS variant: the loader branch is on the test VM, so a stdlib built without emulated TLS and the link-layout flags could be validated there. The shipped toolchain must keep emulated TLS until the loader branch is deployed everywhere it runs.
+2. C++ interop, as planned in `notes/06-cxx-interop-plan.md`. The native-TLS SDK is done (section 8). The shipped toolchain keeps emulated TLS until the loader branch is deployed everywhere it runs.
 3. A native-build recipe, later.
