@@ -9,7 +9,8 @@
 if [ "${HAIKU_TLS:-}" = native ]; then
 	case $(basename "$0") in
 	build-libdispatch-haiku.sh | build-stdlib-haiku.sh | build-foundation-haiku.sh | \
-		build-corelibs-foundation-haiku.sh | swiftc-haiku.sh | run.sh | build-swift.sh) ;;
+		build-corelibs-foundation-haiku.sh | build-xctest-haiku.sh | swiftc-haiku.sh | run.sh | \
+		build-swift.sh) ;;
 	*) echo "HAIKU_TLS=native: $0 has no native-TLS variant" >&2; exit 1 ;;
 	esac
 	haiku_tls=-fno-emulated-tls

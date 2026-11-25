@@ -9,7 +9,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 for s in build-host-tools extract-sysroot build-libdispatch-haiku build-stdlib-haiku \
-	build-libdispatch-haiku build-foundation-haiku build-corelibs-foundation-haiku; do
+	build-libdispatch-haiku build-foundation-haiku build-corelibs-foundation-haiku build-xctest-haiku; do
 	echo "==== $s.sh ($(date +%T))"
 	sh "$root/scripts/$s.sh"
 done
