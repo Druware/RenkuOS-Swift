@@ -21,7 +21,10 @@
 #   modules  two modules in two swiftc invocations: a library with -emit-module, and a program that
 #            finds it through -I and -L;
 #   incr     a -j4 -incremental build of a three-file module, then a rebuild after touching one
-#            file, which must recompile only that file.
+#            file, which must recompile only that file;
+#   cxx      C++ interop: import CxxStdlib, std::string and std::vector both ways, and a function of
+#            a C++ header (cxx/Joined.h) through its module map, with no VFS overlay passed; the
+#            link must autolink swiftCxxStdlib.
 # Every compile is single-job (the VM is shared) except f-j4's and incr's, and timed. A compile
 # fails if swiftc falls back to the legacy driver. Prints each case's commands, swiftc -v output
 # (jobs and link line) and exit status; exits 0 only if every case exits 0.
@@ -39,7 +42,7 @@ ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
 prefix=$root/build/haiku-arm64-toolchain/usr
 out=$root/build/native-swift-tests
 remote=/boot/home/native-swift-tests.$$
-cases=${*:-"version a b b-O c d d-O e f f-j4 macro predicate modules incr"}
+cases=${*:-"version a b b-O c d d-O e f f-j4 macro predicate modules incr cxx"}
 swiftc=${SWIFTC:-}
 
 if [ -z "$swiftc" ]; then
@@ -50,7 +53,7 @@ if [ -z "$swiftc" ]; then
 fi
 rm -rf "$out"
 mkdir -p "$out"
-cp -R "$here"/*.swift "$here/greeter" "$here/shapes" "$here/incremental" "$here/cases.sh" "$out/"
+cp -R "$here"/*.swift "$here/greeter" "$here/shapes" "$here/incremental" "$here/cxx" "$here/cases.sh" "$out/"
 cp "$root/tests/swift-hello/smoke.swift" "$out/"
 
 echo "== copy to $(PRINT_IP=1 "$ssh"):$remote"

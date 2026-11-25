@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs on the RenkuOS VM, in the scratch directory tests/native-swift/run.sh copies here: one case
-# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro|predicate|modules|incr>), with the
+# per call (cases.sh <version|a|b|b-O|c|d|d-O|e|f|f-j4|macro|predicate|modules|incr|cxx>), with the
 # cross-built toolchain in ./toolchain (or the swiftc in $SWIFTC and the toolchain it resolves to)
 # and only the VM's own headers and libraries besides it.
 # swiftc is swift-driver (scripts/build-swift-driver-haiku.sh), with -v so its jobs and the link
@@ -183,6 +183,20 @@ incr)
 	[ "$(grep -c -- '-frontend -c' compile.out)" -eq 1 ]
 	grep -- '-frontend -c' compile.out | grep -q -- '-primary-file incremental/b.swift'
 	run ./incr/prog
+	grep -qx PASS run.out
+	;;
+cxx)
+	# C++ interop with no VFS overlay passed: the compiler injects the libstdc++ module map itself
+	# and autolinks swiftCxxStdlib (patches/swift.patch). The link line reads the autolink entries
+	# from an .autolink file, which -save-temps keeps in $TMPDIR, so that it can be checked.
+	compile -save-temps -cxx-interoperability-mode=default -I cxx cxx.swift -o cxx-interop
+	if grep -F -- -ivfsoverlay compile.out; then echo "a VFS overlay was passed"; exit 1; fi
+	autolink=$(grep -o '@[^ ]*\.autolink' compile.out | head -1)
+	autolink=${autolink#@}
+	x cat "$autolink"
+	grep -qx -- -lswiftCxxStdlib "$autolink"
+	run ./cxx-interop
+	grep -qx 'joined: 3, 1, 4' run.out
 	grep -qx PASS run.out
 	;;
 *)
