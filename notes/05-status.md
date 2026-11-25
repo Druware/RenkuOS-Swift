@@ -50,6 +50,7 @@ Each `tests/<name>/run.sh [case...]` builds or copies to the VM, runs there, pri
 | `corelibs-foundation` | NSString and friends, run loops, `Process`, formatters, XML, `URLSession` against a local server | corelibs build |
 | `native-clang` | the on-device clang: C, C++ exceptions, threads, TLS, one real LLVM compile | `build-llvm-haiku` |
 | `native-swift` | the on-device swiftc and swift-driver (cases listed above), fails on fallback to the legacy driver | compiler and driver builds |
+| `cxx-interop` | Swift/C++ interop both ways: C++ types and templates, `std::string`, `std::vector`, `std::optional`, `std::expected`, a `SWIFT_SHARED_REFERENCE` type, Swift called from a C++ `main` through the generated header, C++ exceptions, `thread_local` and `std::call_once`; takes `HAIKU_TLS=native` | stdlib, libdispatch |
 | `dispatch-perf` | microbenchmarks, not a pass/fail test (section 4) | see its `build.sh`, `run-vm.sh`, `run-qemu.sh` headers |
 
 ### 2.5 Install on RenkuOS
@@ -71,7 +72,7 @@ Each is a `shortcut:` comment in the source. "Removed by" is what the comment it
 | `scripts/build-libdispatch-haiku.sh`, selfhost script | clang's Haiku driver adds GCC's builtin headers whose `stdatomic.h` rejects `_Atomic` pointers; wrapper header | a clang driver fix (`Haiku.cpp`) |
 | `scripts/build-libdispatch-haiku.sh` | CMake's Swift compiler check is skipped on a fresh tree | none needed after the first pass |
 | `scripts/build-stdlib-haiku.sh` | Haiku's `__END_DECLS` was `};` | branch `fix/swift-posix-compat` (commit "drop the stray semicolon") |
-| `scripts/build-swift-compiler-haiku.sh` | libstdc++ module map is injected through a VFS overlay with a private module cache; localization, serialize-diagnostics and compatibility-symbols tools are stubs (no `-localization-path` support) | a compiler built by our own compiler; building the stubbed tools for Haiku |
+| `scripts/build-swift-compiler-haiku.sh`, `scripts/libstdcxx-vfs.sh`, `scripts/swiftc-haiku.sh` | libstdc++ module map is injected through a VFS overlay with a private module cache (for the compiler build, the stdlib's C++ overlays and, with interop on, every `swiftc-haiku.sh` compile, which also adds `-lswiftCxxStdlib`); localization, serialize-diagnostics and compatibility-symbols tools are stubs (no `-localization-path` support) | a compiler built by our own compiler; building the stubbed tools for Haiku |
 | `patches/swift.patch` | `uuid_generate_time` is random, no libuuid | libuuid on Haiku |
 | `patches/swift-corelibs-libdispatch.patch` | no signalfd, so dispatch signal sources never fire; no futex, so address waiters use 64 hashed condition variables; an atexit flag avoids a crash from `exit()` running key destructors | a self-pipe signal handler; a native compare-and-wait; branch `fix/swift-posix-compat` (commit "do not run key destructors from exit()") |
 | `patches/swift-corelibs-foundation.patch` | mount points assumed to be `/` and its entries | revisit if volumes are ever mounted deeper |
@@ -240,5 +241,5 @@ Dropped relative to the cross build, per the header: sysroot, target and linker 
 ## 9. Next steps (not started)
 
 1. You decide on merging, pushing and deploying (section 6).
-2. C++ interop, as planned in `notes/06-cxx-interop-plan.md`. The native-TLS SDK is done (section 8). The shipped toolchain keeps emulated TLS until the loader branch is deployed everywhere it runs.
+2. C++ interop, as planned in `notes/06-cxx-interop-plan.md`. Steps 1, 2 and 4 are done (da46d19): both SDKs have the `Cxx` and `CxxStdlib` overlays, and `tests/cxx-interop` passes 8 of 8 against each on RenkuOS-swift-test. Next is step 3, rebuilding the native compiler. That rebuild is the first run of `build-swift-compiler-haiku.sh` against an SDK with the overlays: its Swift compiles get the second libstdc++ overlay, and SwiftCompilerSources will implicitly import `Cxx`, so check that first. Found while testing: `std::expected`'s `value()` and `error()` cannot be called from Swift (they return references), and `===` does not work on foreign reference types. The native-TLS SDK is done (section 8). The shipped toolchain keeps emulated TLS until the loader branch is deployed everywhere it runs.
 3. A native-build recipe, later.
