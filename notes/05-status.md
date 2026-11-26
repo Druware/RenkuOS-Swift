@@ -136,7 +136,7 @@ Source: commit ab41d00 (`tests/dispatch-perf`) and the raw output in `build/disp
 - Dispatch signal sources do not fire (no signalfd); address waiters use hashed condition variables (ledger above).
 - `build/dispatch-perf/` holds many experiment trees (`emu-spin10` to `emu-spin200` and others) that are build output, not deliverables.
 - **Idle VM host CPU at 57 to 59% in a separate state**, seen with both `idle_poll` settings on the Parallels test VM, while the guest's virtio_gpu update thread was busy. Not investigated.
-- **haiku780 "freezes" under heavy compile load were external power (resolved 2026-11-26):** under `make -j16` the box powered itself off, on stock +1188 too. The cause was a space heater overloading its supply; with that removed, `make -j16` passed a 20-minute soak. KDL does show on its screen and takes its USB keyboard. `-j8` builds as fast as `-j16` there, because the firmware holds Tctl at about 92 °C.
+- **haiku780 "freezes" under heavy compile load were external power (resolved 2026-11-26):** the box powered itself off when the load jumped from idle, on stock +1188 too, at `-j16` and once at `-j8`. The cause was the external power adapter's barrel plug, which was not fully seated; a space heater on the same circuit may also have played a part. With the plug pushed home, 20 idle-to-`make -j16` load steps passed (229/229 builds). If it recurs, check the plug first. KDL does show on its screen and takes its USB keyboard. `-j8` builds as fast as `-j16` there, because the firmware holds Tctl at about 92 °C.
 
 ## 6. Decisions that are the owner's
 
