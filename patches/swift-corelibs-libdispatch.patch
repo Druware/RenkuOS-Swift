@@ -419,6 +419,20 @@ index cc9474e..36642e4 100644
  #define HAVE_DISPATCH_WORKQ_MONITORING 1
  #else
  #define HAVE_DISPATCH_WORKQ_MONITORING 0
+diff --git a/src/init.c b/src/init.c
+index b7364fe..766e845 100644
+--- a/src/init.c
++++ b/src/init.c
+@@ -124,7 +124,9 @@ void (*_dispatch_end_NSAutoReleasePool)(void *);
+ #endif
+ 
+ #if DISPATCH_USE_THREAD_LOCAL_STORAGE
++#if !defined(__HAIKU__) // see _dispatch_get_tsd_base()
+ _Thread_local struct dispatch_tsd __dispatch_tsd;
++#endif
+ #if defined(_WIN32)
+ DWORD __dispatch_tsd_key;
+ #else
 diff --git a/src/internal.h b/src/internal.h
 index a67a771..88346f2 100644
 --- a/src/internal.h
@@ -455,7 +469,7 @@ index 7ae1e0e..17bddf2 100644
  #define DISPATCH_IO_DEBUG DISPATCH_DEBUG
  #endif
 diff --git a/src/queue.c b/src/queue.c
-index 0f5c919..a556704 100644
+index 0f5c919..d60ee6d 100644
 --- a/src/queue.c
 +++ b/src/queue.c
 @@ -6205,6 +6205,11 @@ _dispatch_root_queue_init_pthread_pool(dispatch_queue_global_t dq,
@@ -489,7 +503,24 @@ index 0f5c919..a556704 100644
  	if (_dispatch_program_is_probably_callback_driven) {
  		_dispatch_barrier_async_detached_f(_dispatch_get_default_queue(true),
  				NULL, _dispatch_sig_thread);
-@@ -7409,7 +7415,7 @@ libdispatch_init(void)
+@@ -7363,7 +7369,15 @@ libdispatch_init(void)
+ #endif
+ #endif
+ 
+-#if DISPATCH_USE_THREAD_LOCAL_STORAGE
++#if DISPATCH_USE_THREAD_LOCAL_STORAGE && defined(__HAIKU__)
++	// CoreFoundation calls libdispatch_init() again after our constructor: keep the key that the
++	// main thread's TSD is already stored under.
++	static bool tsd_key_created;
++	if (!tsd_key_created) {
++		_dispatch_thread_key_create(&__dispatch_tsd_key, _libdispatch_tsd_cleanup);
++		tsd_key_created = true;
++	}
++#elif DISPATCH_USE_THREAD_LOCAL_STORAGE
+ 	_dispatch_thread_key_create(&__dispatch_tsd_key, _libdispatch_tsd_cleanup);
+ #else
+ 	_dispatch_thread_key_create(&dispatch_priority_key, NULL);
+@@ -7409,7 +7423,7 @@ libdispatch_init(void)
  #if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
  #include <unistd.h>
  #endif
@@ -498,7 +529,7 @@ index 0f5c919..a556704 100644
  #include <sys/syscall.h>
  #endif
  
-@@ -7434,6 +7440,14 @@ _gettid(void)
+@@ -7434,6 +7448,14 @@ _gettid(void)
  {
  	return getthrid();
  }
@@ -513,7 +544,7 @@ index 0f5c919..a556704 100644
  #elif defined(_WIN32)
  DISPATCH_ALWAYS_INLINE
  static inline DWORD
-@@ -7498,13 +7512,36 @@ _dispatch_process_is_exiting(void)
+@@ -7498,13 +7520,36 @@ _dispatch_process_is_exiting(void)
     }
     return GetLastError() == ERROR_ACCESS_DENIED;
  }
@@ -551,6 +582,49 @@ index 0f5c919..a556704 100644
     // On Windows, exiting a process will still call FLS destructors for the
     // thread that called ExitProcess(). pthreads-based platforms don't call key
     // destructors on exit, so be consistent.
+@@ -7514,6 +7559,10 @@ _libdispatch_tsd_cleanup(void *ctx)
+ #endif // defined(_WIN32)
+ 
+ 	struct dispatch_tsd *tsd = (struct dispatch_tsd*) ctx;
++#if defined(__HAIKU__)
++	// libroot cleared the key before calling us; the cleanups below may still use the TSD.
++	pthread_setspecific(__dispatch_tsd_key, tsd);
++#endif
+ 
+ 	_tsd_call_cleanup(dispatch_priority_key, NULL);
+ 	_tsd_call_cleanup(dispatch_r2k_key, NULL);
+@@ -7540,8 +7589,23 @@ _libdispatch_tsd_cleanup(void *ctx)
+ 	}
+ #endif
+ 	tsd->tid = 0;
++#if defined(__HAIKU__)
++	pthread_setspecific(__dispatch_tsd_key, NULL);
++	free(tsd);
++#endif
+ }
+ 
++#if defined(__HAIKU__)
++DISPATCH_NOINLINE
++struct dispatch_tsd *
++libdispatch_tsd_init(void)
++{
++	struct dispatch_tsd *tsd = _dispatch_calloc(1, sizeof(*tsd));
++	tsd->tid = _gettid();
++	pthread_setspecific(__dispatch_tsd_key, tsd);
++	return tsd;
++}
++#else
+ DISPATCH_NOINLINE
+ void
+ libdispatch_tsd_init(void)
+@@ -7553,6 +7617,7 @@ libdispatch_tsd_init(void)
+ #endif // defined(_WIN32)
+ 	__dispatch_tsd.tid = _gettid();
+ }
++#endif // defined(__HAIKU__)
+ #endif
+ 
+ DISPATCH_NOTHROW
 diff --git a/src/shims.h b/src/shims.h
 index a65052d..ebe1fc7 100644
 --- a/src/shims.h
@@ -722,6 +796,48 @@ index 9befd19..4489d2e 100644
  	struct timespec ts;
  	dispatch_assume_zero(clock_gettime(CLOCK_MONOTONIC, &ts));
  	return _dispatch_timespec_to_nano(ts);
+diff --git a/src/shims/tsd.h b/src/shims/tsd.h
+index f8b5ec9..e94a63c 100644
+--- a/src/shims/tsd.h
++++ b/src/shims/tsd.h
+@@ -155,10 +155,28 @@ struct dispatch_tsd {
+ 	void *dispatch_deferred_items_key;
+ };
+ 
++extern void DISPATCH_TSD_DTOR_CC _libdispatch_tsd_cleanup(void *ctx);
++
++#if defined(__HAIKU__)
++// Not _Thread_local: under emulated TLS, libgcc frees a thread's TLS from its own key destructor,
++// which runs before _libdispatch_tsd_cleanup when its key is lower (CoreFoundation's second
++// libdispatch_init() makes it so). Each thread's TSD is a heap block owned by __dispatch_tsd_key.
++extern struct dispatch_tsd *libdispatch_tsd_init(void);
++
++DISPATCH_ALWAYS_INLINE
++static inline struct dispatch_tsd *
++_dispatch_get_tsd_base(void)
++{
++	struct dispatch_tsd *tsd = (struct dispatch_tsd *)pthread_getspecific(__dispatch_tsd_key);
++	if (unlikely(tsd == NULL)) {
++		tsd = libdispatch_tsd_init();
++	}
++	return tsd;
++}
++#else
+ extern _Thread_local struct dispatch_tsd __dispatch_tsd;
+ 
+ extern void libdispatch_tsd_init(void);
+-extern void DISPATCH_TSD_DTOR_CC _libdispatch_tsd_cleanup(void *ctx);
+ 
+ DISPATCH_ALWAYS_INLINE
+ static inline struct dispatch_tsd *
+@@ -170,6 +188,7 @@ _dispatch_get_tsd_base(void)
+ 	OS_COMPILER_CAN_ASSUME(__dispatch_tsd.tid != 0);
+ 	return &__dispatch_tsd;
+ }
++#endif
+ 
+ #define _dispatch_thread_getspecific(key) \
+ 	(_dispatch_get_tsd_base()->key)
 diff --git a/src/swift/Source.swift b/src/swift/Source.swift
 index 0c3abc7..cfd50ba 100644
 --- a/src/swift/Source.swift
