@@ -864,6 +864,23 @@ index f4ef162b..b40172e4 100644
  }
  
  static inline int _swift_stdlib_ioctlPtr(int fd, unsigned long int request, void* ptr) {
+diff --git a/stdlib/public/SwiftShims/swift/shims/LibcShims.h b/stdlib/public/SwiftShims/swift/shims/LibcShims.h
+index 27060e34..8d3a2168 100644
+--- a/stdlib/public/SwiftShims/swift/shims/LibcShims.h
++++ b/stdlib/public/SwiftShims/swift/shims/LibcShims.h
+@@ -187,6 +187,12 @@ double lgamma_r(double x, int *psigngam);
+ long double lgammal_r(long double x, int *psigngam);
+ #endif // defined(__APPLE__) && !__has_include(<_modules/_math_h.h>)
+ 
++// Haiku's math.h declares lgamma_r() and lgammaf_r() but not lgammal_r(), which libroot exports
++// too; tgmath.swift needs it for Float80 on x86.
++#if defined(__HAIKU__) && (defined(__i386__) || defined(__x86_64__))
++long double lgammal_r(long double x, int *psigngam);
++#endif
++
+ #ifdef __cplusplus
+ } // extern "C"
+ #endif
 diff --git a/stdlib/public/Synchronization/CMakeLists.txt b/stdlib/public/Synchronization/CMakeLists.txt
 index 69754b9f..8e1e4c5a 100644
 --- a/stdlib/public/Synchronization/CMakeLists.txt

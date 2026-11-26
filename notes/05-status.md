@@ -259,6 +259,14 @@ Dropped relative to the cross build, per the header: sysroot, target and linker 
   - `exec()` is allowed only from a team's main thread (`exec_team()`), so `swift run` spawns instead of exec'ing. This is a RenkuOS kernel limitation, and POSIX allows exec from any thread.
   - swift-testing and the swiftbuild build system are not ported.
 
+### x86_64 SDK on haiku780 (branch x86-64-sdk)
+
+- **What:** `HAIKU_ARCH=x86_64` builds the cross SDK for `x86_64-unknown-haiku` with the same scripts, into `sysroot/haiku-x86_64` (`sysroot-x86_64.sparseimage`) and `build/<tree>-haiku-x86_64`, `build/haiku-x86_64-sdk`; arm64 stays the default and builds exactly as before, and the toolchain scripts refuse the switch. `scripts/extract-sysroot-x86_64.sh` makes the sysroot by copying `develop/headers`, `develop/lib`, `lib` and gcc 15.3.0's directory (without its programs) from an installed x86_64 RenkuOS over ssh (965 MB, 11 minutes from haiku780). The test runners take `HAIKU_SSH=<host>` (plain ssh through `scripts/ssh-host.sh` instead of the VM's `ssh.sh`) and `HAIKU_REMOTE=<dir>`.
+- **Flags:** the same emulated TLS and `--no-rosegment -z norelro` as arm64, as a shortcut: not shown to be needed on x86_64. A C++ probe with `thread_local` ran on haiku780 (hrev60072+1188) both ways, with emulated TLS and the GNU layout and with native TLS and lld's default layout, so the native variant is likely to work there; it was not tried for the SDK.
+- **Porting changes:** `patches/swift.patch` declares `lgammal_r()` in `LibcShims.h` for Haiku on x86, because Haiku's `math.h` does not, though libroot exports it, and `tgmath.swift` uses it for `Float80` (arm64 has no `Float80`). `build-stdlib-haiku.sh` hands CMake the runtime `libedit.so.0` for `LibEdit`, which host-llvm's LLVMConfig makes required but only the compiler tools use, since haiku780 has no `libedit_devel`.
+- **Built (Mac):** libdispatch, the stdlib with the `Cxx` and `CxxStdlib` overlays, the Dispatch overlay and swift-foundation. The stdlib takes 2.5 minutes, swift-foundation 2.5 minutes; the SDK is 199 MB. corelibs-foundation is not built: haiku780 has no `libxml2_devel` or `curl_devel`, so CMake stops at `Could NOT find LibXml2`; it needs those headers in the sysroot.
+- **Results on haiku780, 2026-11-25, each once:** swift-hello 5/5 (175 errno values match, no TLS relocations), cxx-interop 8/8, gui-hello PASS with the window in the screenshot, and SwiftHaiku's Counter (built from a scratch command, SwiftHaiku untouched) shows its window. `smoke --trap` leaves debug_server's crash alert on the desktop of a real machine; `hey application/x-vnd.Haiku-debug_server quit Window 0` closes it as "Oh no!" does.
+
 ## 9. Next steps (not started)
 
 1. You decide on merging, pushing and deploying (section 6).

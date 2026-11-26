@@ -6,6 +6,25 @@
 # SDK scripts and test runners that use haiku_variant accept it; the toolchain scripts refuse.
 # The flags are explicit both ways because patches/llvm-project.patch makes our clang default to
 # emulated TLS and GNU ld's layout on aarch64 Haiku (Xcode's clang does neither).
+# HAIKU_ARCH=x86_64 targets x86_64-unknown-haiku instead of the default arm64: haiku_arch names
+# the sysroot, build trees and SDK (sysroot/haiku-x86_64, build/haiku-x86_64-sdk), haiku_cpu is
+# the triple's CPU, haiku_tls_relocs matches the TLS relocations runtime_loader cannot apply
+# (TLSDESC on arm64; the test runners check for them). Only the SDK scripts and test runners
+# accept it, as for HAIKU_TLS.
+haiku_arch=${HAIKU_ARCH:-arm64}
+case $haiku_arch in
+arm64) haiku_cpu=aarch64 haiku_tls_relocs=R_AARCH64_TLS haiku_sysroot_image=sysroot.sparseimage ;;
+x86_64)
+	case $(basename "$0") in
+	build-libdispatch-haiku.sh | build-stdlib-haiku.sh | build-foundation-haiku.sh | \
+		build-corelibs-foundation-haiku.sh | swiftc-haiku.sh | run.sh) ;;
+	*) echo "HAIKU_ARCH=x86_64: $0 has no x86_64 variant" >&2; exit 1 ;;
+	esac
+	# shortcut: the same emulated TLS and GNU ld layout as arm64, not verified to be needed on
+	# x86_64 (whose dynamic TLS is not TLSDESC), so any TLS relocation is flagged as on arm64.
+	haiku_cpu=x86_64 haiku_tls_relocs='R_X86_64_(DTP|TP)' haiku_sysroot_image=sysroot-x86_64.sparseimage ;;
+*) echo "HAIKU_ARCH=$haiku_arch: not arm64 or x86_64" >&2; exit 1 ;;
+esac
 if [ "${HAIKU_TLS:-}" = native ]; then
 	case $(basename "$0") in
 	build-libdispatch-haiku.sh | build-stdlib-haiku.sh | build-foundation-haiku.sh | \

@@ -12,7 +12,7 @@
 # libstdcxx_vfs <dir with libstdcxx.modulemap and libstdcxx.h> <output dir>: writes
 # libstdcxx.modulemap and libstdcxx-vfs.yaml to the output dir.
 libstdcxx_vfs() {
-	cxx_dir=$(xcrun clang++ --target=aarch64-unknown-haiku --sysroot="$sysroot" -E -x c++ -v - \
+	cxx_dir=$(xcrun clang++ --target=$haiku_cpu-unknown-haiku --sysroot="$sysroot" -E -x c++ -v - \
 		< /dev/null 2>&1 | awk '/^ .*\/include\/c\+\+$/ { print substr($0, 2); exit }')
 	[ -d "$cxx_dir" ] || { echo "no libstdc++ include directory found" >&2; exit 1; }
 	map=$1/libstdcxx.modulemap
