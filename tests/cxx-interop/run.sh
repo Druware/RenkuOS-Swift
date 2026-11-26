@@ -23,17 +23,18 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 . "$root/scripts/haiku-arm64-flags.sh"
-ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
-sysroot=$root/sysroot/haiku-arm64
-sdk=$root/build/haiku-arm64$haiku_variant-sdk/usr
+ssh=${HAIKU_SSH:+$root/scripts/ssh-host.sh}
+ssh=${ssh:-$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh}
+sysroot=$root/sysroot/haiku-$haiku_arch
+sdk=$root/build/haiku-$haiku_arch$haiku_variant-sdk/usr
 out=$root/build/cxx-interop$haiku_variant
-remote=/boot/home/cxx-interop
+remote=${HAIKU_REMOTE:-/boot/home}/cxx-interop
 cases=${*:-"structs templates stdtypes modern sharedref expose exception tls"}
 
 swiftc() { "$root/scripts/swiftc-haiku.sh" -cxx-interoperability-mode=default -I "$here" "$@"; }
 # cxx <args>: Xcode's clang++ for Haiku with the SDK's swiftToCxx/ and swift/bridging headers.
 cxx() {
-	set -- --target=aarch64-unknown-haiku --sysroot="$sysroot" "$haiku_tls" -std=c++2b -O1 -fPIC \
+	set -- --target=$haiku_cpu-unknown-haiku --sysroot="$sysroot" "$haiku_tls" -std=c++2b -O1 -fPIC \
 		-I"$here" -I"$sdk/lib/swift" -I"$sdk/include" "$@"
 	echo "+ xcrun clang++ $*"
 	xcrun clang++ "$@"

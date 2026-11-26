@@ -12,10 +12,11 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 . "$root/scripts/haiku-arm64-flags.sh"
-ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
-sdk=$root/build/haiku-arm64$haiku_variant-sdk/usr
+ssh=${HAIKU_SSH:+$root/scripts/ssh-host.sh}
+ssh=${ssh:-$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh}
+sdk=$root/build/haiku-$haiku_arch$haiku_variant-sdk/usr
 out=$root/build/gui-hello$haiku_variant
-remote=/boot/home/gui-hello
+remote=${HAIKU_REMOTE:-/boot/home}/gui-hello
 signature=application/x-vnd.renkuos-swift-gui-hello
 
 rm -rf "$out"

@@ -15,24 +15,24 @@
 # Tests: tests/dispatch/run.sh (C), tests/concurrency/run.sh (Swift).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-sysroot=$root/sysroot/haiku-arm64
 . "$root/scripts/haiku-arm64-flags.sh"
-build=$root/build/libdispatch-haiku-arm64$haiku_variant/build
-prefix=$root/build/haiku-arm64$haiku_variant-sdk/usr
+sysroot=$root/sysroot/haiku-$haiku_arch
+build=$root/build/libdispatch-haiku-$haiku_arch$haiku_variant/build
+prefix=$root/build/haiku-$haiku_arch$haiku_variant-sdk/usr
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
 
 df -h "$root"
 
 if ! mount | grep -q " on $sysroot "; then
-	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
+	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/$haiku_sysroot_image"
 fi
 
 # shortcut: clang's Haiku driver puts GCC's own builtin headers (develop/headers/gcc/include) on
 # the search path, and clang's stdatomic.h include_next's GCC's, whose macros reject the _Atomic
 # pointers libdispatch uses. This wrapper makes clang's stdatomic.h use its own definitions.
 # Drop once the driver (clang/lib/Driver/ToolChains/Haiku.cpp) stops adding gcc/include for clang.
-fix=$root/build/libdispatch-haiku-arm64$haiku_variant/include-fix
+fix=$root/build/libdispatch-haiku-$haiku_arch$haiku_variant/include-fix
 mkdir -p "$fix"
 cat > "$fix/stdatomic.h" <<-'EOF'
 	#pragma push_macro("__STDC_HOSTED__")
@@ -50,10 +50,10 @@ cflags="$haiku_tls -isystem $fix"
 # before on a fresh tree, so it is skipped; the overlay build itself proves the compiler works.
 cmake -G Ninja -S "$root/swift-corelibs-libdispatch" -B "$build" \
 	-DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_SYSTEM_NAME=Haiku -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+	-DCMAKE_SYSTEM_NAME=Haiku -DCMAKE_SYSTEM_PROCESSOR=$haiku_cpu \
 	-DCMAKE_SYSROOT="$sysroot" \
 	-DCMAKE_C_COMPILER="$(xcrun -f clang)" -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
-	-DCMAKE_C_COMPILER_TARGET=aarch64-unknown-haiku -DCMAKE_CXX_COMPILER_TARGET=aarch64-unknown-haiku \
+	-DCMAKE_C_COMPILER_TARGET=$haiku_cpu-unknown-haiku -DCMAKE_CXX_COMPILER_TARGET=$haiku_cpu-unknown-haiku \
 	-DCMAKE_AR="$llvm_bin/llvm-ar" -DCMAKE_RANLIB="$llvm_bin/llvm-ranlib" \
 	-DCMAKE_C_FLAGS="$cflags" -DCMAKE_CXX_FLAGS="$cflags" \
 	-DCMAKE_LINKER_TYPE=HAIKU \
@@ -61,7 +61,7 @@ cmake -G Ninja -S "$root/swift-corelibs-libdispatch" -B "$build" \
 	-DCMAKE_CXX_USING_LINKER_HAIKU="--ld-path=$llvm_bin/ld.lld $haiku_ldflags" \
 	-DCMAKE_Swift_USING_LINKER_HAIKU= \
 	-DCMAKE_Swift_COMPILER="$root/scripts/swiftc-haiku.sh" \
-	-DCMAKE_Swift_COMPILER_TARGET=aarch64-unknown-haiku -DCMAKE_Swift_COMPILER_WORKS=YES \
+	-DCMAKE_Swift_COMPILER_TARGET=$haiku_cpu-unknown-haiku -DCMAKE_Swift_COMPILER_WORKS=YES \
 	-DCMAKE_INSTALL_PREFIX="$prefix" \
 	-DENABLE_SWIFT=YES -DBUILD_TESTING=NO -DENABLE_DTRACE=NO
 

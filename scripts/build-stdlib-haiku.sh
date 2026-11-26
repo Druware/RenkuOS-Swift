@@ -15,11 +15,11 @@
 # Compile programs against the result with scripts/swiftc-haiku.sh.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-sysroot=$root/sysroot/haiku-arm64
 . "$root/scripts/haiku-arm64-flags.sh"
-build=$root/build/stdlib-haiku-arm64$haiku_variant
-prefix=$root/build/haiku-arm64$haiku_variant-sdk/usr
-dispatch=$root/build/libdispatch-haiku-arm64$haiku_variant/build
+sysroot=$root/sysroot/haiku-$haiku_arch
+build=$root/build/stdlib-haiku-$haiku_arch$haiku_variant
+prefix=$root/build/haiku-$haiku_arch$haiku_variant-sdk/usr
+dispatch=$root/build/libdispatch-haiku-$haiku_arch$haiku_variant/build
 xcode_bin=$(dirname "$(xcrun -f swiftc)")
 llvm_bin=$root/build/host-llvm/bin
 export PATH="$root/build/host-tools/bin:$llvm_bin:$PATH"
@@ -31,7 +31,7 @@ free_gib=$(df -g "$root" | awk 'NR == 2 { print $4 }')
 	{ echo "no $dispatch/libdispatch.so: run scripts/build-libdispatch-haiku.sh first" >&2; exit 1; }
 
 if ! mount | grep -q " on $sysroot "; then
-	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/sysroot.sparseimage"
+	hdiutil attach -quiet -nobrowse -mountpoint "$sysroot" "$root/$haiku_sysroot_image"
 fi
 
 # shortcut: Xcode's swift-frontend only injects glibc.modulemap (module SwiftGlibc, which Glibc
@@ -50,26 +50,34 @@ glibc_vfs() {
 	  { "name": "SwiftGlibc.h", "type": "file", "external-contents": "$1/SwiftGlibc.h" } ] } ] }
 	EOF
 }
-glibc_vfs "$build/lib/swift/haiku/aarch64" "$build/glibc-vfs.yaml"
+glibc_vfs "$build/lib/swift/haiku/$haiku_cpu" "$build/glibc-vfs.yaml"
 # The C++ interop overlays (Cxx, CxxStdlib) import libstdc++ as a module, so they need the
 # libstdc++ module map overlay of libstdcxx-vfs.sh; the build takes it from the source map and
 # keeps its module cache in the build tree. It is installed for programs too (swiftc-haiku.sh).
 . "$root/scripts/libstdcxx-vfs.sh"
 libstdcxx_vfs "$root/swift/stdlib/public/Cxx/libstdcxx" "$build"
 
+# shortcut: host-llvm's LLVMConfig makes swift/CMakeLists.txt require LibEdit, which only the
+# compiler tools use (off here). The x86_64 sysroot (extract-sysroot-x86_64.sh) has no
+# libedit_devel, so it gets the runtime library and no header; drop once it has libedit_devel.
+libedit=
+[ "$haiku_arch" = arm64 ] || libedit="-DLibEdit_INCLUDE_DIRS=$sysroot/boot/system/develop/headers
+	-DLibEdit_LIBRARIES=$sysroot/boot/system/lib/libedit.so.0"
 # shortcut: Haiku's <sys/cdefs.h> defines __END_DECLS as "};", and Concurrency includes the
 # libdispatch headers (which use it) as user headers, where swift/CMakeLists.txt makes
 # -Wc++98-compat-extra-semi an error. Drop once Haiku's cdefs.h drops the semicolon.
 # CMake's Swift language is only for compiler sources written in Swift (it would probe Xcode's
 # swiftc for macOS), so it is kept off; the stdlib is compiled with SWIFT_NATIVE_SWIFT_TOOLS_PATH.
 # Observation is on because swift-foundation's ProgressManager imports it.
+# shellcheck disable=SC2086 # libedit is empty or two arguments
 cmake -G Ninja -S "$root/swift" -B "$build" \
+	$libedit \
 	-DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_SYSTEM_NAME=Haiku -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+	-DCMAKE_SYSTEM_NAME=Haiku -DCMAKE_SYSTEM_PROCESSOR=$haiku_cpu \
 	-DCMAKE_SYSROOT="$sysroot" \
 	-DCMAKE_C_COMPILER="$xcode_bin/clang" -DCMAKE_CXX_COMPILER="$xcode_bin/clang++" \
-	-DCMAKE_C_COMPILER_TARGET=aarch64-unknown-haiku -DCMAKE_CXX_COMPILER_TARGET=aarch64-unknown-haiku \
-	-DCMAKE_ASM_COMPILER_TARGET=aarch64-unknown-haiku \
+	-DCMAKE_C_COMPILER_TARGET=$haiku_cpu-unknown-haiku -DCMAKE_CXX_COMPILER_TARGET=$haiku_cpu-unknown-haiku \
+	-DCMAKE_ASM_COMPILER_TARGET=$haiku_cpu-unknown-haiku \
 	-DCMAKE_AR="$llvm_bin/llvm-ar" -DCMAKE_RANLIB="$llvm_bin/llvm-ranlib" \
 	-DCMAKE_C_FLAGS="$haiku_tls" -DCMAKE_CXX_FLAGS="$haiku_tls" \
 	-DCMAKE_EXE_LINKER_FLAGS="--ld-path=$llvm_bin/ld.lld $haiku_ldflags" \
@@ -77,9 +85,9 @@ cmake -G Ninja -S "$root/swift" -B "$build" \
 	-DCMAKE_INSTALL_PREFIX="$prefix" \
 	-DCMAKE_Swift_COMPILER=CMAKE_Swift_COMPILER-NOTFOUND \
 	-DLLVM_DIR="$root/build/host-llvm/lib/cmake/llvm" \
-	-DSWIFT_HOST_VARIANT_SDK=HAIKU -DSWIFT_HOST_VARIANT_ARCH=aarch64 \
-	-DSWIFT_SDKS=HAIKU -DSWIFT_PRIMARY_VARIANT_SDK=HAIKU -DSWIFT_PRIMARY_VARIANT_ARCH=aarch64 \
-	-DSWIFT_SDK_HAIKU_ARCH_aarch64_PATH="$sysroot" \
+	-DSWIFT_HOST_VARIANT_SDK=HAIKU -DSWIFT_HOST_VARIANT_ARCH=$haiku_cpu \
+	-DSWIFT_SDKS=HAIKU -DSWIFT_PRIMARY_VARIANT_SDK=HAIKU -DSWIFT_PRIMARY_VARIANT_ARCH=$haiku_cpu \
+	-DSWIFT_SDK_HAIKU_ARCH_${haiku_cpu}_PATH="$sysroot" \
 	-DSWIFT_NATIVE_SWIFT_TOOLS_PATH="$xcode_bin" \
 	-DSWIFT_NATIVE_CLANG_TOOLS_PATH="$xcode_bin" \
 	-DSWIFT_NATIVE_LLVM_TOOLS_PATH="$llvm_bin" \
@@ -107,8 +115,8 @@ cmake -G Ninja -S "$root/swift" -B "$build" \
 # swift-stdlib-haiku is not in "all" but owns the libstdc++ modulemap copy that install expects.
 ninja -C "$build" all swift-stdlib-haiku
 ninja -C "$build" install
-glibc_vfs "$prefix/lib/swift/haiku/aarch64" "$prefix/lib/swift/haiku/aarch64/glibc-vfs.yaml"
-libstdcxx_vfs "$prefix/lib/swift/haiku" "$prefix/lib/swift/haiku/aarch64"
+glibc_vfs "$prefix/lib/swift/haiku/$haiku_cpu" "$prefix/lib/swift/haiku/$haiku_cpu/glibc-vfs.yaml"
+libstdcxx_vfs "$prefix/lib/swift/haiku" "$prefix/lib/swift/haiku/$haiku_cpu"
 # The headers C++ code needs to include a generated Swift header (swiftToCxx/) or to annotate its
 # types for Swift (swift/bridging), installed where the compiler build installs them; they are
 # plain copies of these sources, so they need no compiler build.
@@ -129,7 +137,7 @@ ln -sf "$llvm_bin/llvm-ar" "$prefix/bin/ar"
 # shortcut: with -sdk, swiftc links <sdk>/usr/lib/swift/haiku/aarch64/swiftrt.o, not the one in
 # -resource-dir. Link it into the sysroot until there is a real Swift SDK bundle layout.
 # The link is shared by both TLS variants (swiftrt.o has no TLS), so the native one keeps it.
-mkdir -p "$sysroot/usr/lib/swift/haiku/aarch64"
-[ -n "$haiku_variant" ] && [ -e "$sysroot/usr/lib/swift/haiku/aarch64/swiftrt.o" ] ||
-	ln -sf "$prefix/lib/swift/haiku/aarch64/swiftrt.o" "$sysroot/usr/lib/swift/haiku/aarch64/swiftrt.o"
+mkdir -p "$sysroot/usr/lib/swift/haiku/$haiku_cpu"
+[ -n "$haiku_variant" ] && [ -e "$sysroot/usr/lib/swift/haiku/$haiku_cpu/swiftrt.o" ] ||
+	ln -sf "$prefix/lib/swift/haiku/$haiku_cpu/swiftrt.o" "$sysroot/usr/lib/swift/haiku/$haiku_cpu/swiftrt.o"
 du -sh "$build" "$prefix"

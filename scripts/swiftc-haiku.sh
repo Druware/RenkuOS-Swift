@@ -17,17 +17,17 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/scripts/haiku-arm64-flags.sh"
-sdk=$root/build/haiku-arm64$haiku_variant-sdk/usr
+sdk=$root/build/haiku-$haiku_arch$haiku_variant-sdk/usr
 # shortcut: Xcode's swift-frontend imports _Concurrency implicitly only for Darwin, Windows and
 # Linux (shouldImportConcurrencyByDefault in lib/Frontend/Frontend.cpp), so it is imported by
 # -import-module (the last line below). Drop once the host compiler is one built from swift/
 # with isOSHaiku() added there.
-set -- -target aarch64-unknown-haiku -sdk "$root/sysroot/haiku-arm64" \
+set -- -target $haiku_cpu-unknown-haiku -sdk "$root/sysroot/haiku-$haiku_arch" \
 	-resource-dir "$sdk/lib/swift" -Xcc "$haiku_tls" \
 	-use-ld="$root/build/host-llvm/bin/ld.lld" -Xclang-linker "$haiku_ldflags" \
 	-tools-directory "$sdk/bin" -no-toolchain-stdlib-rpath \
 	-load-plugin-executable "$sdk/lib/swift/host/plugins/FoundationMacros#FoundationMacros" \
-	-Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/aarch64/glibc-vfs.yaml" \
+	-Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/$haiku_cpu/glibc-vfs.yaml" \
 	-Xfrontend -import-module -Xfrontend _Concurrency "$@"
 # shortcut: Xcode's swift-frontend injects the libstdc++ module map only for Linux (see
 # libstdcxx-vfs.sh; build-stdlib-haiku.sh installs the overlay, used with its own module cache)
@@ -39,7 +39,7 @@ for a; do
 	case $a in
 	-cxx-interoperability-mode=off) ;;
 	-cxx-interoperability-mode=* | -enable-experimental-cxx-interop)
-		set -- -Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/aarch64/libstdcxx-vfs.yaml" \
+		set -- -Xcc -ivfsoverlay -Xcc "$sdk/lib/swift/haiku/$haiku_cpu/libstdcxx-vfs.yaml" \
 			-module-cache-path "$sdk/../module-cache" -Xcc -I"$sdk/include" -lswiftCxxStdlib "$@"
 		break ;;
 	esac

@@ -16,10 +16,11 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 . "$root/scripts/haiku-arm64-flags.sh"
-ssh=$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh
+ssh=${HAIKU_SSH:+$root/scripts/ssh-host.sh}
+ssh=${ssh:-$(cd "$root/../RenkuOS-on-Parallels/build-vm" && pwd)/ssh.sh}
 readelf=$root/build/host-llvm/bin/llvm-readelf
 out=$root/build/swift-hello
-remote=/boot/home/swift-hello
+remote=${HAIKU_REMOTE:-/boot/home}/swift-hello
 
 rm -rf "$out"
 mkdir -p "$out/lib"
@@ -28,7 +29,7 @@ echo "== build"
 "$root/scripts/swiftc-haiku.sh" "$here/smoke.swift" -o "$out/smoke"
 "$root/scripts/swiftc-haiku.sh" "$here/optional.swift" -o "$out/optional"
 "$root/scripts/swiftc-haiku.sh" -parse-as-library "$here/platform.swift" -o "$out/platform"
-cp "$root"/build/haiku-arm64$haiku_variant-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
+cp "$root"/build/haiku-$haiku_arch$haiku_variant-sdk/usr/lib/swift/haiku/*.so "$out/lib/"
 
 echo "== errno values in the Glibc overlay against <errno.h>"
 # Every constant in ErrnoConstants.swift and every Haiku POSIXErrorCode case becomes a C
@@ -42,13 +43,13 @@ errno_asserts() {
 		sed -nE 's/^ *case (E[A-Z0-9]+) *= (-?[0-9]+)$/_Static_assert(\1 == (\2), "POSIXErrorCode.\1");/p'
 }
 errno_asserts |
-	xcrun clang -target aarch64-unknown-haiku --sysroot="$root/sysroot/haiku-arm64" -fsyntax-only -x c -
+	xcrun clang -target $haiku_cpu-unknown-haiku --sysroot="$root/sysroot/haiku-$haiku_arch" -fsyntax-only -x c -
 echo "$(errno_asserts | grep -c _Static_assert) values match"
 
 echo "== TLS relocations"
 tls=0
 for f in "$out/hello" "$out/smoke" "$out/optional" "$out/platform" "$out"/lib/*.so; do
-	if "$readelf" -r "$f" | grep R_AARCH64_TLS; then
+	if "$readelf" -r "$f" | grep -E "$haiku_tls_relocs"; then
 		echo "-- ${f#"$out"/}: has the TLS relocations above"
 		tls=1
 	else
