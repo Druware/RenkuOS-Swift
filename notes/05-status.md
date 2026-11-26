@@ -248,7 +248,24 @@ Dropped relative to the cross build, per the header: sysroot, target and linker 
 - **Speed, best of 5:** a C TLS read in a library takes 13.4 ns instead of 21.9 to 23.6 ns (a plain call is 2.1 ns, `pthread_getspecific` 3.5 ns). A `@TaskLocal` read takes 15.0 ns instead of 24.0 ns. Task hops and Dispatch async show no measurable difference, because their cost is cross-CPU wake-ups.
 - **Mixing:** a C or C++ TLS variable shared across a library boundary must be built the same way on both sides; otherwise the link fails, or `runtime_loader` refuses the image. Nothing is read wrongly in silence. Swift-only programs run with either SDK's libraries, because they share no TLS variable with the runtime.
 
-**Test VM state (2026-11-25, evening):** RenkuOS-swift-test runs the integration build plus `fix/exec-from-any-thread`, from the packages in `scratchpad/integration-all/pkgs-d0f066ef84-exec-any-thread/`. The rollback is `pkgs-d0f066ef84-review/`. The swift_lang_bin with SwiftPM and the libdispatch fix (`e79aefb1…`) is installed.
+**Test VM state (2026-11-26, evening):** RenkuOS-swift-test runs `test/swift-integration` at 7b6601fab3, which is the earlier integration tree plus cherry-picks (`-x`) of:
+- #694, the runtime_loader stderr position fix;
+- #691, exec from any thread;
+- `fix/fork-area-race` and `fix/fork-team-leak`;
+- #692, the guarded-heap `malloc_usable_size` fix;
+- #693, the arm64 timer `B_NO_LOCK_VECTOR` fix;
+- #697, `fix/heap-fork-threaded-init`: fork() locks heap mutex 0 before counting the heap mutexes.
+
+The build was made in `renkuos-os-perf` (haiku `ed56fcb5…`, haiku_devel `8f614b83…`, in `/private/tmp/claude-501/-Users-arsatori-Sources-local-RenkuOS-RenkuOS-Swift/4115efdd-3ff8-4aaa-b872-63751651beda/scratchpad/integ/out/`) and swapped in with bfs_shell. The booted kernel has the exec-fix functions and the timer's `B_NO_LOCK_VECTOR` flag, and runtime_loader's `printf()` passes -1. All of these pass on it:
+- `heap_fork_threaded_init_test`, 3 of 3, 1000 rounds each, with the installed libroot;
+- `exec_from_thread_test`, 3 of 3;
+- `runtime_loader_stderr_test`, 3 of 3;
+- `malloc_usable_size_test`, on the default and the guarded heap;
+- the 8 libroot regression tests;
+- `fork_thread_exit_test`, 3 of 3, 20,000 forks each, with team, thread, semaphore, port and area counts flat;
+- the 8 Swift suites, tls-probe to native-swift.
+
+The rollback is the build before it: 493ef39d4f, without #697 (haiku `e058f786…`, haiku_devel `34981b2a…`, which passed the same tests apart from the heap test). It is in `scratchpad/integ/rollback-493e/` next to `out/`. The build before that (the old integration tree plus #691 and both fork fixes, haiku `457120bb…`) is in `scratchpad/integ/rollback/`. The swift_lang_bin with SwiftPM and the libdispatch fix (`e79aefb1…`) is installed.
 
 ### SwiftPM and XCTest (ed5635a, e9e378a, 4a598a9)
 
