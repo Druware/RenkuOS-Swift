@@ -50,6 +50,21 @@ index 0d271753..7f78013d 100644
  endif()
  
  set_property(GLOBAL APPEND PROPERTY LLBuild_EXPORTS llbuildBasic)
+diff --git a/lib/Basic/Subprocess.cpp b/lib/Basic/Subprocess.cpp
+index 4ff47783..a61aa798 100644
+--- a/lib/Basic/Subprocess.cpp
++++ b/lib/Basic/Subprocess.cpp
+@@ -1022,6 +1022,10 @@ void llbuild::basic::spawnProcess(
+   sigfillset(&mostSignals);
+   sigdelset(&mostSignals, SIGKILL);
+   sigdelset(&mostSignals, SIGSTOP);
++#if defined(__HAIKU__)
++  // Haiku's SIGKILLTHR cannot be caught either; posix_spawn fails with EINVAL if it is in the set.
++  sigdelset(&mostSignals, SIGKILLTHR);
++#endif
+   posix_spawnattr_setsigdefault(&attributes, &mostSignals);
+ #endif // else !defined(_WIN32)
+ 
 diff --git a/products/libllbuild/CMakeLists.txt b/products/libllbuild/CMakeLists.txt
 index a821478b..1f39fa48 100644
 --- a/products/libllbuild/CMakeLists.txt
